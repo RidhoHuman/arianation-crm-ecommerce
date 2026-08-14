@@ -3,18 +3,23 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { FiHeart, FiMinus, FiPlus, FiChevronLeft, FiChevronRight } from 'react-icons/fi';
 import SEOHead from '../components/SEOHead';
 import useCartStore from '../store/cartStore';
+import useAuthStore from '../store/authStore';
 import api from '../services/api';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'react-toastify';
 
 export default function ProductDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { i18n, t } = useTranslation();
   const addItem = useCartStore((s) => s.addItem);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [isWishlisted, setIsWishlisted] = useState(false);
+  const [wishlistLoading, setWishlistLoading] = useState(false);
 
   const [quantity, setQuantity] = useState(1);
   const [selectedSize, setSelectedSize] = useState('');
@@ -25,6 +30,15 @@ export default function ProductDetail() {
 
   // Accordion state
   const [openAccordion, setOpenAccordion] = useState('details'); // 'details', 'size', 'shipping'
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      api.get('/wishlist').then(res => {
+        const list = res.data?.data || [];
+        setIsWishlisted(list.some(item => item.productId === id));
+      }).catch(() => {});
+    }
+  }, [isAuthenticated, id]);
 
   useEffect(() => {
     const fetchProduct = async () => {
@@ -171,6 +185,29 @@ export default function ProductDetail() {
 
   const isOutOfStock = selectedVariant ? selectedVariant.stockQuantity <= 0 : false;
   const isSelectionComplete = (uniqueColors.length === 0 || selectedColor) && (uniqueSizes.length === 0 || selectedSize);
+
+  const handleToggleWishlist = async () => {
+    if (!isAuthenticated) {
+      navigate('/login');
+      return;
+    }
+    try {
+      setWishlistLoading(true);
+      if (isWishlisted) {
+        await api.delete(`/wishlist/${id}`);
+        setIsWishlisted(false);
+        toast.success(t('wishlist.removed', 'Dihapus dari wishlist'));
+      } else {
+        await api.post(`/wishlist/${id}`);
+        setIsWishlisted(true);
+        toast.success(t('wishlist.added', 'Ditambahkan ke wishlist'));
+      }
+    } catch (e) {
+      toast.error('Gagal memperbarui wishlist');
+    } finally {
+      setWishlistLoading(false);
+    }
+  };
 
   const handleAddToCart = () => {
     if (uniqueColors.length > 0 && !selectedColor) {
@@ -384,10 +421,16 @@ export default function ProductDetail() {
                 {isSelectionComplete && isOutOfStock ? 'OUT OF STOCK' : 'ADD TO BAG'}
               </button>
               <button
-                className="w-12 h-12 border border-gray-200 flex items-center justify-center text-gray-600 hover:border-black hover:text-black transition-colors"
+                onClick={handleToggleWishlist}
+                disabled={wishlistLoading}
+                className={`w-12 h-12 border flex items-center justify-center transition-colors ${
+                  isWishlisted 
+                    ? 'border-red-500 text-red-500 bg-red-50 hover:bg-red-100' 
+                    : 'border-gray-200 text-gray-600 hover:border-black hover:text-black'
+                }`}
                 aria-label="Add to Wishlist"
               >
-                <FiHeart size={18} />
+                <FiHeart size={18} className={isWishlisted ? 'fill-current' : ''} />
               </button>
             </div>
 
