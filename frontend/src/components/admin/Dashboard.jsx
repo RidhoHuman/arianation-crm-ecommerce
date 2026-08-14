@@ -5,15 +5,17 @@ import {
   PieChart, Pie, Cell, Legend
 } from 'recharts';
 import {
-  TrendingUp, TrendingDown, ShoppingBag, Users, Gift, Eye, Clock, Calendar, AlertTriangle
+  TrendingUp, TrendingDown, ShoppingBag, Users, Gift, Eye, Clock, Calendar, AlertTriangle, Download
 } from 'lucide-react';
 import { format, subDays, formatDistanceToNow } from 'date-fns';
 import { id } from 'date-fns/locale';
 import api from '../../services/api';
+import useAuthStore from '../../store/authStore';
 
 const COLORS = ['#1f2937', '#991b1b', '#e5e7eb', '#3b82f6']; // Charcoal, Maroon, Gray, Blue
 
 export default function Dashboard() {
+  const { user } = useAuthStore();
   const [dateRange, setDateRange] = useState('7'); // 7, 14, 30
   const [loading, setLoading] = useState(true);
   const [dashboardData, setDashboardData] = useState({
@@ -110,6 +112,116 @@ export default function Dashboard() {
     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(amount);
   };
 
+  const exportToExcel = () => {
+    // Membuat tabel HTML yang akan dibaca oleh Excel sebagai spreadsheet asli (Lengkap dengan warna dan garis tabel)
+    let tableHtml = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+      <head>
+        <meta charset="utf-8" />
+        <style>
+          table { border-collapse: collapse; width: 100%; font-family: Arial, sans-serif; }
+          th { background-color: #f3f4f6; font-weight: bold; text-align: left; border: 1px solid #d1d5db; padding: 8px; }
+          td { border: 1px solid #d1d5db; padding: 8px; }
+          .header { font-size: 16px; font-weight: bold; text-align: center; background-color: #1f2937; color: white; padding: 12px; }
+          .sub-header { font-weight: bold; background-color: #e5e7eb; }
+        </style>
+      </head>
+      <body>
+        <table>
+          <tr>
+            <td colspan="5" class="header">LAPORAN PERFORMA BISNIS ARIANATION</td>
+          </tr>
+          <tr>
+            <td colspan="2"><b>Tanggal Cetak:</b></td>
+            <td colspan="3">${format(new Date(), 'dd MMMM yyyy HH:mm', { locale: id })}</td>
+          </tr>
+          <tr>
+            <td colspan="2"><b>Rentang Waktu:</b></td>
+            <td colspan="3">${dateRange} Hari Terakhir</td>
+          </tr>
+          <tr><td colspan="5"></td></tr>
+          
+          <tr>
+            <td colspan="5" class="sub-header"><b>=== RINGKASAN EKSEKUTIF ===</b></td>
+          </tr>
+          <tr>
+            <th colspan="3">Metrik Utama</th>
+            <th colspan="2">Nilai Tercapai</th>
+          </tr>
+          <tr>
+            <td colspan="3">Total Pendapatan Penjualan</td>
+            <td colspan="2">${formatCurrency(dashboardData.summary.totalRevenue)}</td>
+          </tr>
+          <tr>
+            <td colspan="3">Pesanan Baru (Menunggu)</td>
+            <td colspan="2">${dashboardData.summary.newOrders} Pesanan</td>
+          </tr>
+          <tr>
+            <td colspan="3">Akuisisi Kustomer Baru</td>
+            <td colspan="2">${dashboardData.summary.newCustomers} Pengguna</td>
+          </tr>
+          <tr>
+            <td colspan="3">Performa CRM & Diskon</td>
+            <td colspan="2">${formatCurrency(dashboardData.summary.crmPerformance)}</td>
+          </tr>
+          <tr><td colspan="5"></td></tr>
+
+          <tr>
+            <td colspan="5" class="sub-header"><b>=== RINCIAN TRANSAKSI TERBARU ===</b></td>
+          </tr>
+          <tr>
+            <th>ID Pesanan</th>
+            <th>Tipe Layanan</th>
+            <th>Nama Kustomer</th>
+            <th>Nominal Transaksi</th>
+            <th>Status Pesanan</th>
+          </tr>
+    `;
+
+    if (dashboardData.recentOrders && dashboardData.recentOrders.length > 0) {
+      dashboardData.recentOrders.forEach(order => {
+        const orderId = order.orderNumber || order.id;
+        const customer = order.customerName || 'Guest';
+        const type = order.items && order.items.some(i => i.product?.isCustom) ? 'Sablon Kustom' : 'Retail E-Commerce';
+        const total = formatCurrency(order.totalAmount);
+        const status = order.status;
+        
+        tableHtml += `
+          <tr>
+            <td>${orderId}</td>
+            <td>${type}</td>
+            <td>${customer}</td>
+            <td>${total}</td>
+            <td>${status}</td>
+          </tr>
+        `;
+      });
+    } else {
+      tableHtml += `
+        <tr>
+          <td colspan="5" style="text-align: center;">Belum ada pesanan dalam rentang waktu ini.</td>
+        </tr>
+      `;
+    }
+
+    tableHtml += `
+        </table>
+      </body>
+      </html>
+    `;
+
+    const blob = new Blob([tableHtml], { type: 'application/vnd.ms-excel' });
+    const url = URL.createObjectURL(blob);
+    
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `Laporan_Eksekutif_Arianation_${dateRange}_Hari.xls`);
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   const getStatusBadge = (status) => {
     const statusMap = {
       'PENDING': 'bg-yellow-100 text-yellow-800',
@@ -132,17 +244,30 @@ export default function Dashboard() {
           <h1 className="text-2xl font-bold text-gray-900">Dashboard Utama</h1>
           <p className="text-gray-500 text-sm mt-1">Ringkasan performa bisnis Arianation Anda.</p>
         </div>
-        <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg p-1 shadow-sm">
-          <Calendar className="w-4 h-4 text-gray-500 ml-2" />
-          <select 
-            className="bg-transparent text-sm font-medium focus:outline-none py-1 pr-2 cursor-pointer"
-            value={dateRange}
-            onChange={(e) => setDateRange(e.target.value)}
-          >
-            <option value="7">7 Hari Terakhir</option>
-            <option value="14">14 Hari Terakhir</option>
-            <option value="30">30 Hari Terakhir</option>
-          </select>
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg p-1 shadow-sm">
+            <Calendar className="w-4 h-4 text-gray-500 ml-2" />
+            <select 
+              className="bg-transparent text-sm font-medium focus:outline-none py-1 pr-2 cursor-pointer"
+              value={dateRange}
+              onChange={(e) => setDateRange(e.target.value)}
+            >
+              <option value="7">7 Hari Terakhir</option>
+              <option value="14">14 Hari Terakhir</option>
+              <option value="30">30 Hari Terakhir</option>
+            </select>
+          </div>
+          
+          {/* Tampilkan tombol Export HANYA JIKA role adalah OWNER */}
+          {user?.role === 'OWNER' && (
+            <button 
+              onClick={exportToExcel}
+              className="flex items-center gap-2 bg-gray-900 hover:bg-gray-800 text-white px-4 py-2 rounded-lg text-sm font-semibold transition-colors shadow-sm"
+            >
+              <Download className="w-4 h-4" />
+              Export Excel
+            </button>
+          )}
         </div>
       </div>
 

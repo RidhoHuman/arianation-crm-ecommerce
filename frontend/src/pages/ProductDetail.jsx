@@ -4,10 +4,12 @@ import { FiHeart, FiMinus, FiPlus, FiChevronLeft, FiChevronRight } from 'react-i
 import SEOHead from '../components/SEOHead';
 import useCartStore from '../store/cartStore';
 import api from '../services/api';
+import { useTranslation } from 'react-i18next';
 
 export default function ProductDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { i18n, t } = useTranslation();
   const addItem = useCartStore((s) => s.addItem);
 
   const [product, setProduct] = useState(null);
@@ -201,14 +203,15 @@ export default function ProductDetail() {
   };
 
   // Helper to safely split description into intro and bullets if they exist
-  const rawDesc = product.description || '';
+  const isEnglish = i18n.language?.toLowerCase() === 'en' || i18n.language === 'EN';
+  const rawDesc = (isEnglish && product.descriptionEn) ? product.descriptionEn : (product.description || '');
   const descParts = rawDesc.split('\n').filter(p => p.trim() !== '');
 
   return (
     <div className="w-full bg-white min-h-screen pt-[100px] pb-20 font-sans text-gray-900">
       <SEOHead
         title={`${product.productName} | Arianation`}
-        description={product.description}
+        description={rawDesc}
         image={product.imageUrl}
       />
 
@@ -405,7 +408,7 @@ export default function ProductDetail() {
 
                 {openAccordion === 'details' && (
                   <div className="mt-4 text-[11px] leading-relaxed text-gray-600 pr-4 space-y-3">
-                    <p>{descParts[0] || product.description}</p>
+                    <p>{descParts[0] || rawDesc}</p>
                     {descParts.length > 1 && (
                       <ul className="list-disc pl-4 space-y-1">
                         {descParts.slice(1).map((part, i) => (
@@ -438,7 +441,13 @@ export default function ProductDetail() {
                 </button>
                 {openAccordion === 'size' && (
                   <div className="mt-4 text-[11px] leading-relaxed text-gray-600">
-                    <p>Measurements are provided by the brand. Please check the fit before purchasing.</p>
+                    {product.sizeChartImage ? (
+                      <div className="w-full mt-2">
+                        <img src={product.sizeChartImage} alt="Size Guide" className="w-full h-auto object-contain rounded border border-gray-100" />
+                      </div>
+                    ) : (
+                      <p>Measurements are provided by the brand. Please check the fit before purchasing.</p>
+                    )}
                   </div>
                 )}
               </div>

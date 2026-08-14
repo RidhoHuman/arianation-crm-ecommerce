@@ -654,9 +654,8 @@ export default function ProductForm({ defaultBusinessType }) {
                 </div>
               </div>
 
-                {/* SIZE CHART IMAGE PICKER (CONDITIONAL) */}
-                {businessType === 'SABLON_SERVICE' && categories.find(c => c.id === watch('categoryId'))?.name?.toLowerCase().includes('pakaian') && (
-                  <div>
+                {/* SIZE CHART IMAGE PICKER */}
+                <div>
                     <label className="block text-sm font-medium text-gray-700 mb-2">Gambar Size Chart (Khusus Pakaian)</label>
                     <div className="relative border-2 border-dashed border-gray-300 rounded-xl bg-gray-50 flex items-center justify-center overflow-hidden aspect-video group">
                       {(sizeChartFile || currentSizeChartImage) ? (
@@ -698,7 +697,6 @@ export default function ProductForm({ defaultBusinessType }) {
                       />
                     </div>
                   </div>
-                )}
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2 flex justify-between">

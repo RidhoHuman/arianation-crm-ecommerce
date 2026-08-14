@@ -130,6 +130,7 @@ const productService = {
         'isSale',
         'salePrice',
         'imageUrls',
+        'sizeChartImage',
         'allowedPrintAreas',
         'weight_gram',
         'createdAt',
