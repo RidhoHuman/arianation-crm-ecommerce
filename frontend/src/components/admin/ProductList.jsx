@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Plus, Search, Edit2, Trash2, Image as ImageIcon, ArrowUp, ArrowDown, CheckSquare, Square, Check, X } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, Image as ImageIcon, ArrowUp, ArrowDown, CheckSquare, Square, Check, X, Upload, FileText, Eye } from 'lucide-react';
+import { toast } from 'react-toastify';
 import api from '../../services/api';
 
 export default function ProductList({ businessType }) {
@@ -16,6 +17,7 @@ export default function ProductList({ businessType }) {
   const [sortOrder, setSortOrder] = useState('desc');
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkLoading, setBulkLoading] = useState(false);
+  const [uploadingSizeGuideId, setUploadingSizeGuideId] = useState(null);
   const limit = 100;
 
   const location = useLocation();
@@ -81,6 +83,46 @@ export default function ProductList({ businessType }) {
       fetchProducts();
     } catch (err) {
       alert('Gagal menghapus produk');
+    }
+  };
+
+  const handleQuickUploadSizeGuide = async (productId, file) => {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error('Ukuran file maksimal 10 MB.');
+      return;
+    }
+    try {
+      setUploadingSizeGuideId(productId);
+      const formData = new FormData();
+      formData.append('image', file);
+      const uploadRes = await api.post('/products/upload-image', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      const fileUrl = uploadRes.data?.data?.url || uploadRes.data?.url;
+      if (fileUrl) {
+        await api.put(`/products/${productId}`, { sizeChartImage: fileUrl });
+        toast.success('Size Guide berhasil diupload!');
+        fetchProducts();
+      }
+    } catch (err) {
+      toast.error('Gagal mengupload Size Guide: ' + (err.response?.data?.message || err.message));
+    } finally {
+      setUploadingSizeGuideId(null);
+    }
+  };
+
+  const handleQuickRemoveSizeGuide = async (productId) => {
+    if (!window.confirm('Hapus Size Guide dari produk ini? (Produk akan tampil tanpa Size Guide khusus)')) return;
+    try {
+      setUploadingSizeGuideId(productId);
+      await api.put(`/products/${productId}`, { sizeChartImage: '' });
+      toast.info('Size Guide berhasil dihapus.');
+      fetchProducts();
+    } catch (err) {
+      toast.error('Gagal menghapus Size Guide');
+    } finally {
+      setUploadingSizeGuideId(null);
     }
   };
 
@@ -247,6 +289,9 @@ export default function ProductList({ businessType }) {
                 >
                   <div className="flex items-center">Stok <SortIcon column="stock" /></div>
                 </th>
+                {businessType !== 'SABLON_SERVICE' && (
+                  <th className="px-6 py-4 font-semibold">Size Guide (Opsional)</th>
+                )}
                 <th className="px-6 py-4 font-semibold">Status</th>
                 <th className="px-6 py-4 font-semibold text-right">Aksi</th>
               </tr>
@@ -254,7 +299,7 @@ export default function ProductList({ businessType }) {
             <tbody className="divide-y divide-gray-100">
               {loading ? (
                 <tr>
-                  <td colSpan="7" className="px-6 py-16 text-center text-gray-500">
+                  <td colSpan={businessType !== 'SABLON_SERVICE' ? 8 : 7} className="px-6 py-16 text-center text-gray-500">
                     <div className="flex flex-col justify-center items-center">
                       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-aria-charcoal mb-4"></div>
                       <p className="font-medium text-gray-600">Memuat data produk...</p>
@@ -263,7 +308,7 @@ export default function ProductList({ businessType }) {
                 </tr>
               ) : products.length === 0 ? (
                 <tr>
-                  <td colSpan="7" className="px-6 py-16 text-center">
+                  <td colSpan={businessType !== 'SABLON_SERVICE' ? 8 : 7} className="px-6 py-16 text-center">
                     <div className="flex flex-col items-center justify-center text-gray-400">
                       <Search className="w-12 h-12 mb-3 text-gray-300" />
                       <p className="text-base font-medium text-gray-600">Tidak ada produk ditemukan</p>
@@ -294,7 +339,9 @@ export default function ProductList({ businessType }) {
                               } catch(e) {}
                             }
                             if (imgSrc) {
-                              if (imgSrc.startsWith('/')) {
+                              if (imgSrc.startsWith('http://localhost:3001')) {
+                                imgSrc = imgSrc.replace('http://localhost:3001', '');
+                              } else if (imgSrc.startsWith('/')) {
                                 imgSrc = import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace('/api', '') + imgSrc : imgSrc;
                               }
                               return <img src={imgSrc} alt={product.productName} className="h-full w-full object-cover" />;
@@ -326,6 +373,69 @@ export default function ProductList({ businessType }) {
                         );
                       })()}
                     </td>
+                    {businessType !== 'SABLON_SERVICE' && (
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        {uploadingSizeGuideId === product.id ? (
+                          <span className="text-xs text-gray-500 italic">Memproses...</span>
+                        ) : product.sizeChartImage ? (
+                          <div className="flex items-center gap-1.5">
+                            <a
+                              href={
+                                product.sizeChartImage.startsWith('http://localhost:3001')
+                                  ? product.sizeChartImage.replace('http://localhost:3001', '')
+                                  : product.sizeChartImage
+                              }
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors"
+                              title="Lihat File Size Guide"
+                            >
+                              <Eye className="w-3 h-3" />
+                              {product.sizeChartImage.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Foto'}
+                            </a>
+                            <label
+                              className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-md cursor-pointer transition-colors"
+                              title="Ganti File Size Guide (JPG/PNG/PDF)"
+                            >
+                              <Upload className="w-3.5 h-3.5" />
+                              <input
+                                type="file"
+                                accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+                                className="hidden"
+                                onChange={(e) => {
+                                  if (e.target.files?.[0]) {
+                                    handleQuickUploadSizeGuide(product.id, e.target.files[0]);
+                                  }
+                                }}
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickRemoveSizeGuide(product.id)}
+                              className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"
+                              title="Hapus Size Guide"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-gray-600 bg-gray-50 hover:bg-gray-100 border border-dashed border-gray-300 cursor-pointer transition-colors">
+                            <Upload className="w-3 h-3 text-gray-400" />
+                            <span>+ Upload</span>
+                            <input
+                              type="file"
+                              accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+                              className="hidden"
+                              onChange={(e) => {
+                                if (e.target.files?.[0]) {
+                                  handleQuickUploadSizeGuide(product.id, e.target.files[0]);
+                                }
+                              }}
+                            />
+                          </label>
+                        )}
+                      </td>
+                    )}
                     <td className="px-6 py-4 whitespace-nowrap">
                       <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${product.isActive ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-gray-50 text-gray-600 border-gray-200'}`}>
                         {product.isActive ? 'Aktif' : 'Non-Aktif'}

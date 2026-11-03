@@ -21,7 +21,7 @@ const startServer = async () => {
       console.log('✅ Database connection successful');
     }
 
-    app.listen(PORT, () => {
+    const server = app.listen(PORT, () => {
       console.log(`\n🚀 Server running on http://localhost:${PORT}`);
       console.log(`📊 Environment: ${process.env.NODE_ENV}`);
       console.log(`🗄️  Database: arianation_db\n`);
@@ -29,6 +29,10 @@ const startServer = async () => {
       // Initialize Background Cron Jobs
       cronService.initCronJobs();
     });
+
+    // Pastikan koneksi HTTP Keep-Alive dari Vite Proxy bertahan stabil (65 detik)
+    server.keepAliveTimeout = 65000;
+    server.headersTimeout = 66000;
   } catch (error) {
     console.error('❌ Failed to start server:', error);
     process.exit(1);

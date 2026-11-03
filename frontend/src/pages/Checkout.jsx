@@ -202,7 +202,7 @@ export default function Checkout() {
       const res = await api.post('/orders/shipping-rates', {
         destinationPostalCode: data.postalCode,
         items: itemsPayload,
-        weight: totalWeight
+        weight: 0 // Dihitung otomatis di backend sesuai rumus weight_gram + buffer kemasan
       });
       
       const rates = res.data?.data?.pricing || [];
@@ -321,7 +321,7 @@ export default function Checkout() {
                     onClick={() => navigate('/track-order')}
                     className="w-full border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 py-4 text-sm font-medium tracking-[0.15em] uppercase hover:border-aria-charcoal dark:hover:border-white transition-colors"
                   >
-                    {language === 'EN' ? 'Track Order & Pay' : 'Lacak Pesanan & Bayar'}
+                    {language === 'EN' ? 'Track Order' : 'Lacak Pesanan'}
                   </button>
                   <div className="relative my-8">
                     <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-gray-200 dark:border-gray-800"></div></div>
@@ -331,7 +331,7 @@ export default function Checkout() {
                     onClick={() => { setCheckoutType('guest'); setStep(2); }}
                     className="w-full border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 py-4 text-sm font-medium tracking-[0.15em] uppercase hover:border-aria-charcoal dark:hover:border-white transition-colors"
                   >
-                    Checkout as Guest
+                    {t('checkoutAsGuest')}
                   </button>
                 </div>
               )}

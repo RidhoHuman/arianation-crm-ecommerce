@@ -236,7 +236,15 @@
     "READY_TO_SHIP": "Siap Dikirim",
     "IN_PRODUCTION": "Sedang Diproduksi",
     "PAID_WAITING_APPROVAL": "Menunggu Persetujuan",
-    "DELIVERED": "Pesanan Diterima"
+    "DELIVERED": "Pesanan Diterima",
+    "CONFIRMED": "Dikonfirmasi",
+    "READY_FOR_DELIVERY": "Siap Diambil / Dikirim",
+    "ABANDONED": "Kedaluwarsa",
+    "FAILED": "Gagal",
+    "ON_HOLD": "Ditahan",
+    "REFUND_REQUESTED": "Pengajuan Refund",
+    "REFUNDED": "Dana Dikembalikan",
+    "RETURNED": "Dikembalikan"
   },
   "orderTracking": {
     "title": "Lacak Pesanan",
@@ -265,6 +273,10 @@
     "unpaid": "BELUM DIBAYAR",
     "trackingNumber": "Nomor Resi (Kurir)",
     "orderItems": "Daftar Barang Belanjaan",
+    "subtotal": "Subtotal Produk",
+    "tierDiscount": "Diskon Tier Member",
+    "voucherDiscount": "Diskon Voucher",
+    "pointsDiscount": "Diskon Aria Points",
     "total": "Total",
     "returnStore": "Kembali ke Beranda Belanja",
     "paymentPendingXendit": "Pesanan Anda sedang menunggu pembayaran melalui Xendit. Silakan lanjutkan pembayaran dengan mengklik tombol di bawah ini.",

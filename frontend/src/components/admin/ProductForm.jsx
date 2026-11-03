@@ -15,11 +15,11 @@ export default function ProductForm({ defaultBusinessType }) {
 
   // We determine businessType dynamically in case it's an edit and the product has one.
   const [businessType, setBusinessType] = useState(defaultBusinessType || 'FASHION_RETAIL');
-  
+
   const { categories, fetchCategories } = useCategoryStore();
   const { collections, fetchCollections } = useCollectionStore();
   const { types: productTypes, fetchTypes: fetchProductTypes } = useProductTypeStore();
-  
+
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(isEditing);
 
@@ -119,7 +119,7 @@ export default function ProductForm({ defaultBusinessType }) {
   const generateVariantMatrix = () => {
     const colors = variantColors.split(',').map(c => c.trim()).filter(Boolean);
     const sizes = variantSizes.split(',').map(s => s.trim()).filter(Boolean);
-    
+
     let combinations = [];
     if (colors.length > 0 && sizes.length > 0) {
       colors.forEach(c => {
@@ -148,8 +148,8 @@ export default function ProductForm({ defaultBusinessType }) {
   };
 
   const uploadImage = async (file) => {
-    if (file.size > 4.5 * 1024 * 1024) {
-      throw new Error(`Ukuran gambar terlalu besar. Maksimal 4.5 MB.`);
+    if (file.size > 10 * 1024 * 1024) {
+      throw new Error(`Ukuran file terlalu besar. Maksimal 10 MB.`);
     }
     const formData = new FormData();
     formData.append('image', file);
@@ -187,14 +187,14 @@ export default function ProductForm({ defaultBusinessType }) {
       const finalVariants = [...data.variants];
       for (const [keyStr, fileOrRef] of Object.entries(variantFiles)) {
         if (!fileOrRef) continue;
-        
+
         let idxStr = keyStr;
         let side = 'front';
         if (keyStr.includes('_')) {
           [idxStr, side] = keyStr.split('_');
         }
         const idx = parseInt(idxStr, 10);
-        
+
         if (finalVariants[idx]) {
           let urlToSet = null;
           if (fileOrRef === 'MAIN_IMAGE') {
@@ -234,7 +234,7 @@ export default function ProductForm({ defaultBusinessType }) {
         await api.post('/products', payload);
         toast.success('Produk berhasil ditambahkan!');
       }
-      
+
       navigate(-1);
     } catch (err) {
       toast.error('Gagal menyimpan produk: ' + (err.response?.data?.message || err.message));
@@ -273,13 +273,13 @@ export default function ProductForm({ defaultBusinessType }) {
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-        
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Main Info Column */}
           <div className="lg:col-span-2 space-y-6">
             <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-6">
               <h3 className="font-bold text-lg text-gray-800 border-b pb-3">Informasi Utama</h3>
-              
+
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Nama Produk *</label>
                 <input
@@ -334,7 +334,7 @@ export default function ProductForm({ defaultBusinessType }) {
                   {!isTrackStock && <p className="text-[10px] text-blue-500 mt-1 font-medium">Stok & Harga diabaikan (Bypass) karena mode Tanpa Batas / Bawa Sendiri.</p>}
                 </div>
               </div>
-              
+
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Berat per Pcs (Gram) *</label>
                 <input
@@ -356,28 +356,28 @@ export default function ProductForm({ defaultBusinessType }) {
                   <p className="text-xs text-gray-500 mt-1">Buat variasi produk berdasarkan Warna dan Ukuran secara otomatis.</p>
                 </div>
               </div>
-              
+
               <div className="bg-blue-50/50 p-4 rounded-xl border border-blue-100 mb-6">
                 <h4 className="text-sm font-semibold text-blue-900 mb-3">Generate Kombinasi Otomatis</h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1">Opsi Warna (pisahkan koma)</label>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       value={variantColors}
                       onChange={(e) => setVariantColors(e.target.value)}
-                      placeholder="Hitam, Putih, Navy" 
-                      className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:ring-1 focus:ring-blue-500 outline-none" 
+                      placeholder="Hitam, Putih, Navy"
+                      className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:ring-1 focus:ring-blue-500 outline-none"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-gray-700 mb-1">Opsi Ukuran (pisahkan koma)</label>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       value={variantSizes}
                       onChange={(e) => setVariantSizes(e.target.value)}
-                      placeholder={businessType === 'SABLON_SERVICE' ? "mis: S, M, L atau 10x15cm, One Size" : "S, M, L, XL"} 
-                      className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:ring-1 focus:ring-blue-500 outline-none" 
+                      placeholder={businessType === 'SABLON_SERVICE' ? "mis: S, M, L atau 10x15cm, One Size" : "S, M, L, XL"}
+                      className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:ring-1 focus:ring-blue-500 outline-none"
                     />
                   </div>
                 </div>
@@ -402,7 +402,7 @@ export default function ProductForm({ defaultBusinessType }) {
                   <FiPlus /> Tambah Manual
                 </button>
               </div>
-              
+
               {variantFields.length === 0 ? (
                 <p className="text-sm text-gray-500 text-center py-4 bg-gray-50 rounded-lg border border-dashed border-gray-200">
                   Tidak ada varian (warna/ukuran). Produk ini dianggap single-variant.
@@ -412,7 +412,7 @@ export default function ProductForm({ defaultBusinessType }) {
                   {variantFields.map((field, index) => (
                     <div key={field.id} className="grid grid-cols-12 gap-3 items-end bg-gray-50 p-4 rounded-xl border border-gray-200">
                       <div className="col-span-1 flex flex-col items-center justify-end pb-1">
-                        <label className="block text-[10px] font-medium text-gray-600 mb-1 text-center w-full leading-tight">Foto<br/>(4 Sisi)</label>
+                        <label className="block text-[10px] font-medium text-gray-600 mb-1 text-center w-full leading-tight">Foto<br />(4 Sisi)</label>
                         <div className="grid grid-cols-2 gap-1 w-[40px] h-[40px]">
                           {[
                             { side: 'front', label: 'Depan', field: 'imageUrl' },
@@ -423,7 +423,7 @@ export default function ProductForm({ defaultBusinessType }) {
                             const key = `${index}_${item.side}`;
                             const fileOrRef = variantFiles[key];
                             const watchedUrl = watch(`variants.${index}.${item.field}`);
-                            
+
                             return (
                               <div key={item.side} className="relative w-[18px] h-[18px] group" title={`Pilih Foto ${item.label}`}>
                                 {(fileOrRef || watchedUrl) && (
@@ -450,7 +450,7 @@ export default function ProductForm({ defaultBusinessType }) {
                                 >
                                   {fileOrRef ? (
                                     <img src={
-                                      fileOrRef === 'MAIN_IMAGE' 
+                                      fileOrRef === 'MAIN_IMAGE'
                                         ? (mainImageFile ? URL.createObjectURL(mainImageFile) : (currentImageUrl || ''))
                                         : (typeof fileOrRef === 'string' && fileOrRef.startsWith('GALLERY_'))
                                           ? (galleryFiles[parseInt(fileOrRef.split('_')[1])] ? URL.createObjectURL(galleryFiles[parseInt(fileOrRef.split('_')[1])]) : '')
@@ -508,9 +508,15 @@ export default function ProductForm({ defaultBusinessType }) {
                         />
                       </div>
                       <div className="col-span-2">
-                        <label className="block text-xs font-medium text-gray-600 mb-1">+ Harga</label>
+                        <label
+                          className="block text-xs font-medium text-gray-600 mb-1"
+                          title="Biaya ekstra di atas harga utama (Isi 0 jika harga varian sama dengan harga utama)"
+                        >
+                          + Harga Ekstra
+                        </label>
                         <input
                           type="number"
+                          placeholder="0"
                           {...(isTrackStock ? register(`variants.${index}.additionalPrice`) : { value: 0 })}
                           disabled={!isTrackStock}
                           className={`w-full px-3 py-1.5 text-sm border border-gray-200 rounded-md focus:ring-1 focus:ring-black outline-none ${!isTrackStock ? 'bg-gray-100 text-gray-500 cursor-not-allowed' : ''}`}
@@ -537,7 +543,7 @@ export default function ProductForm({ defaultBusinessType }) {
           <div className="space-y-6">
             <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-4">
               <h3 className="font-bold text-lg text-gray-800 border-b pb-3">Organisasi</h3>
-              
+
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Kategori *</label>
                 <select
@@ -576,8 +582,8 @@ export default function ProductForm({ defaultBusinessType }) {
                       <p className="text-xs text-gray-500 italic text-center py-2">Belum ada koleksi</p>
                     ) : collections.map(col => (
                       <label key={col.id} className="flex items-center gap-2 cursor-pointer">
-                        <input 
-                          type="checkbox" 
+                        <input
+                          type="checkbox"
                           value={col.id}
                           {...register('collectionIds')}
                           className="w-4 h-4 text-black border-gray-300 rounded focus:ring-black"
@@ -602,16 +608,16 @@ export default function ProductForm({ defaultBusinessType }) {
 
             <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-5">
               <h3 className="font-bold text-lg text-gray-800 border-b pb-3">Media</h3>
-              
+
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Foto Utama</label>
                 <div className="relative border-2 border-dashed border-gray-300 rounded-xl bg-gray-50 flex items-center justify-center overflow-hidden aspect-square group">
                   {(mainImageFile || currentImageUrl) ? (
                     <>
-                      <img 
-                        src={mainImageFile ? URL.createObjectURL(mainImageFile) : currentImageUrl} 
-                        alt="Preview" 
-                        className="w-full h-full object-cover" 
+                      <img
+                        src={mainImageFile ? URL.createObjectURL(mainImageFile) : currentImageUrl}
+                        alt="Preview"
+                        className="w-full h-full object-cover"
                       />
                       <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3 z-20">
                         <button
@@ -636,7 +642,7 @@ export default function ProductForm({ defaultBusinessType }) {
                       </div>
                     </>
                   ) : (
-                    <div 
+                    <div
                       className="text-center text-gray-400 w-full h-full flex flex-col justify-center cursor-pointer hover:bg-gray-100 transition-colors"
                       onClick={() => document.getElementById('mainImageInput').click()}
                     >
@@ -654,59 +660,106 @@ export default function ProductForm({ defaultBusinessType }) {
                 </div>
               </div>
 
-                {/* SIZE CHART IMAGE PICKER */}
-                <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Gambar Size Chart (Khusus Pakaian)</label>
-                    <div className="relative border-2 border-dashed border-gray-300 rounded-xl bg-gray-50 flex items-center justify-center overflow-hidden aspect-video group">
-                      {(sizeChartFile || currentSizeChartImage) ? (
+              {/* SIZE CHART / SIZE GUIDE PICKER (OPSIONAL: JPG, PNG, PDF) */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-sm font-medium text-gray-700">
+                    Size Guide / Size Chart
+                  </label>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 border border-gray-200">
+                    Opsional (JPG / PNG / PDF)
+                  </span>
+                </div>
+                <div className="relative border-2 border-dashed border-gray-300 rounded-xl bg-gray-50 flex items-center justify-center overflow-hidden aspect-video group">
+                  {(sizeChartFile || currentSizeChartImage) ? (
+                    (() => {
+                      const isPdfFile = sizeChartFile
+                        ? (sizeChartFile.type === 'application/pdf' || sizeChartFile.name?.toLowerCase().endsWith('.pdf'))
+                        : currentSizeChartImage?.toLowerCase().endsWith('.pdf');
+                      const previewUrl = sizeChartFile
+                        ? URL.createObjectURL(sizeChartFile)
+                        : (currentSizeChartImage?.startsWith('http://localhost:3001')
+                            ? currentSizeChartImage.replace('http://localhost:3001', '')
+                            : currentSizeChartImage);
+
+                      return (
                         <>
-                          <img 
-                            src={sizeChartFile ? URL.createObjectURL(sizeChartFile) : currentSizeChartImage} 
-                            alt="Size Chart" 
-                            className="w-full h-full object-contain" 
-                          />
-                          <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex flex-col gap-2 items-center justify-center transition-opacity">
-                            <label htmlFor="sizeChartInput" className="bg-white text-gray-800 px-4 py-2 rounded-full cursor-pointer hover:bg-gray-100 transition-colors shadow-md text-sm font-medium">
-                              Ganti
+                          {isPdfFile ? (
+                            <div className="flex flex-col items-center justify-center p-4 text-center">
+                              <div className="w-12 h-12 rounded-xl bg-red-100 text-red-600 flex items-center justify-center font-bold text-xs mb-2 shadow-sm border border-red-200">
+                                PDF
+                              </div>
+                              <p className="text-xs font-semibold text-gray-800 line-clamp-1 max-w-[200px]">
+                                {sizeChartFile ? sizeChartFile.name : currentSizeChartImage.split('/').pop()}
+                              </p>
+                              <a
+                                href={previewUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="mt-1.5 text-[11px] font-semibold text-blue-600 hover:underline z-10"
+                              >
+                                Lihat Dokumen PDF ↗
+                              </a>
+                            </div>
+                          ) : (
+                            <img
+                              src={previewUrl}
+                              alt="Size Chart"
+                              className="w-full h-full object-contain"
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex flex-col gap-2 items-center justify-center transition-opacity z-20">
+                            <label htmlFor="sizeChartInput" className="bg-white text-gray-800 px-4 py-1.5 rounded-full cursor-pointer hover:bg-gray-100 transition-colors shadow-md text-xs font-semibold">
+                              Ganti File (JPG/PNG/PDF)
                             </label>
                             <button
                               type="button"
                               onClick={() => {
                                 setSizeChartFile(null);
-                                setValue('sizeChartImage', '');
+                                setValue('sizeChartImage', '', { shouldDirty: true });
                               }}
-                              className="bg-red-500 text-white p-2 rounded-full hover:bg-red-600 transition-colors shadow-md"
-                              title="Hapus Size Chart"
+                              className="bg-red-500 text-white px-3 py-1.5 rounded-full hover:bg-red-600 transition-colors shadow-md text-xs font-semibold flex items-center gap-1"
+                              title="Hapus Size Guide"
                             >
-                              <FiTrash2 />
+                              <FiTrash2 size={12} /> Hapus (Kosongkan)
                             </button>
                           </div>
                         </>
-                      ) : (
-                        <label htmlFor="sizeChartInput" className="absolute inset-0 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 transition-colors">
-                          <FiImage className="h-8 w-8 text-gray-400 mb-2" />
-                          <span className="text-sm font-medium text-gray-600">Upload Size Chart</span>
-                        </label>
-                      )}
-                      <input
-                        id="sizeChartInput"
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => setSizeChartFile(e.target.files[0])}
-                        className="hidden"
-                      />
-                    </div>
-                  </div>
+                      );
+                    })()
+                  ) : (
+                    <label htmlFor="sizeChartInput" className="absolute inset-0 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-100 transition-colors p-4 text-center">
+                      <FiImage className="h-8 w-8 text-gray-400 mb-1.5" />
+                      <span className="text-xs font-semibold text-gray-700">Upload Size Guide (Opsional)</span>
+                      <span className="text-[10px] text-gray-400 mt-0.5">Format: JPG, PNG, atau PDF (Maks. 10MB)</span>
+                    </label>
+                  )}
+                  <input
+                    id="sizeChartInput"
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+                    onChange={(e) => {
+                      if (e.target.files && e.target.files[0]) {
+                        setSizeChartFile(e.target.files[0]);
+                      }
+                    }}
+                    className="hidden"
+                  />
+                </div>
+                <p className="text-[10px] text-gray-500 mt-1.5 flex items-start gap-1">
+                  <FiInfo className="shrink-0 mt-0.5" /> Boleh dikosongkan jika produk tidak memerlukan tabel panduan ukuran khusus.
+                </p>
+              </div>
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2 flex justify-between">
                   <span>Galeri Tambahan</span>
                   <span className="text-xs text-gray-400">{currentImageUrls.length + galleryFiles.length} foto</span>
                 </label>
-                
+
                 <div className="grid grid-cols-3 gap-2 mb-3">
                   {currentImageUrls.map((url, idx) => (
-                    <div key={'cur'+idx} className="relative aspect-square border rounded-lg overflow-hidden group">
+                    <div key={'cur' + idx} className="relative aspect-square border rounded-lg overflow-hidden group">
                       <img src={url} className="w-full h-full object-cover" />
                       <button type="button" onClick={() => removeGalleryImage(idx)} className="absolute inset-0 bg-black/50 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                         <FiTrash2 />
@@ -714,14 +767,14 @@ export default function ProductForm({ defaultBusinessType }) {
                     </div>
                   ))}
                   {galleryFiles.map((f, idx) => (
-                    <div key={'new'+idx} className="relative aspect-square border rounded-lg overflow-hidden border-blue-200">
+                    <div key={'new' + idx} className="relative aspect-square border rounded-lg overflow-hidden border-blue-200">
                       <img src={URL.createObjectURL(f)} className="w-full h-full object-cover" />
                       <button type="button" onClick={() => setGalleryFiles(prev => prev.filter((_, i) => i !== idx))} className="absolute inset-0 bg-red-500/80 text-white flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity">
                         <FiTrash2 />
                       </button>
                     </div>
                   ))}
-                  
+
                   <div className="relative aspect-square border-2 border-dashed border-gray-300 rounded-lg flex flex-col items-center justify-center text-gray-400 bg-gray-50 cursor-pointer hover:bg-gray-100 transition-colors">
                     <FiPlus className="h-6 w-6" />
                     <span className="text-[10px] mt-1">Tambah</span>
@@ -742,7 +795,7 @@ export default function ProductForm({ defaultBusinessType }) {
 
             <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm space-y-4">
               <h3 className="font-bold text-lg text-gray-800 border-b pb-3">Status Produk</h3>
-              
+
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="text-sm font-medium text-gray-800">Status Aktif</h4>
@@ -838,7 +891,7 @@ export default function ProductForm({ defaultBusinessType }) {
                     <FiX />
                   </button>
                 </div>
-                
+
                 <div className="p-4 overflow-y-auto">
                   <div className="mb-6">
                     <p className="text-xs font-semibold text-gray-500 mb-3 uppercase tracking-wider">Upload Foto Baru</p>
@@ -847,16 +900,16 @@ export default function ProductForm({ defaultBusinessType }) {
                         <FiPlus className="text-gray-400 mb-2" size={24} />
                         <p className="text-sm text-gray-600 font-medium">Klik untuk upload foto</p>
                       </div>
-                      <input 
-                        type="file" 
-                        className="hidden" 
+                      <input
+                        type="file"
+                        className="hidden"
                         accept="image/*"
                         onChange={(e) => {
                           if (e.target.files[0]) {
                             setVariantFiles(prev => ({ ...prev, [activeVariantImageIndex]: e.target.files[0] }));
                             setActiveVariantImageIndex(null);
                           }
-                        }} 
+                        }}
                       />
                     </label>
                   </div>
@@ -866,7 +919,7 @@ export default function ProductForm({ defaultBusinessType }) {
                       <p className="text-xs font-semibold text-gray-500 mb-3 uppercase tracking-wider">Media yang Sedang Diupload</p>
                       <div className="grid grid-cols-4 gap-3">
                         {mainImageFile && (
-                          <button 
+                          <button
                             type="button"
                             onClick={() => {
                               setVariantFiles(prev => ({ ...prev, [activeVariantImageIndex]: 'MAIN_IMAGE' }));
@@ -879,7 +932,7 @@ export default function ProductForm({ defaultBusinessType }) {
                           </button>
                         )}
                         {galleryFiles.map((file, i) => (
-                          <button 
+                          <button
                             key={`gal-new-${i}`}
                             type="button"
                             onClick={() => {
@@ -901,7 +954,7 @@ export default function ProductForm({ defaultBusinessType }) {
                       <p className="text-xs font-semibold text-gray-500 mb-3 uppercase tracking-wider">Pilih dari Galeri Produk</p>
                       <div className="grid grid-cols-4 gap-3">
                         {!mainImageFile && currentImageUrl && currentImageUrl !== '' && (
-                          <button 
+                          <button
                             type="button"
                             onClick={() => {
                               setValue(`variants.${activeVariantIdx}.${watchField}`, currentImageUrl, { shouldDirty: true });
@@ -914,7 +967,7 @@ export default function ProductForm({ defaultBusinessType }) {
                           </button>
                         )}
                         {currentImageUrls.map((url, i) => url && (
-                          <button 
+                          <button
                             key={i}
                             type="button"
                             onClick={() => {

@@ -24,8 +24,12 @@ export default function OrderDetail() {
     try {
       setLoading(true);
       const res = await api.get(`/admin/orders/${id}`);
-      setOrder(res.data.data);
-      setStatus(res.data.data.status);
+      const orderData = res.data.data;
+      setOrder(orderData);
+      setStatus(orderData.status);
+      if (orderData.calculatedWeight) {
+        setActualWeight(orderData.calculatedWeight);
+      }
     } catch (err) {
       setError(err.response?.data?.message || 'Gagal memuat detail pesanan');
     } finally {
@@ -132,6 +136,15 @@ export default function OrderDetail() {
   const isSablon = order.orderNumber?.startsWith('SAB-');
   const itemsSubtotal = order.items?.reduce((sum, item) => sum + (parseInt(item.unitPrice || item.price || 0) * parseInt(item.quantity || 1)), 0) || 0;
   const trueSubtotal = isSablon ? parseInt(order.totalAmount || 0) : itemsSubtotal;
+  const shippingCost = parseInt(order.shippingCost || 0);
+  const tierDiscountAmount = !isSablon ? parseInt(order.tierDiscountAmount || 0) : 0;
+  const voucherDiscountAmount = !isSablon ? parseInt(order.voucherDiscountAmount || 0) : 0;
+  const grandTotal = isSablon
+    ? trueSubtotal + shippingCost
+    : parseInt(order.totalAmount || (trueSubtotal - tierDiscountAmount - voucherDiscountAmount + shippingCost));
+  const pointsDiscountAmount = !isSablon
+    ? Math.max(0, trueSubtotal - tierDiscountAmount - voucherDiscountAmount + shippingCost - grandTotal)
+    : 0;
   
   const isDpPayment = order.payment && order.payment.paymentType === 'DP';
   const totalDibayarDP = isDpPayment ? parseInt(order.payment.amount || 0) : 0;
@@ -211,20 +224,20 @@ export default function OrderDetail() {
             ].map(opt => {
               const allowed = {
                 PENDING: ['PAID_WAITING_APPROVAL', 'CONFIRMED', 'CANCELLED'],
-                CONFIRMED: ['PROCESSING', 'CANCELLED', 'REFUND_REQUESTED'],
-                PAID_WAITING_APPROVAL: ['PROCESSING', 'IN_PRODUCTION', 'CANCELLED', 'REFUND_REQUESTED'],
-                IN_PRODUCTION: isDpPayment ? ['WAITING_FINAL_PAYMENT', 'CANCELLED'] : ['READY_TO_SHIP', 'CANCELLED'],
+                CONFIRMED: isSablon ? ['IN_PRODUCTION', 'CANCELLED', 'REFUND_REQUESTED'] : ['PROCESSING', 'CANCELLED', 'REFUND_REQUESTED'],
+                PAID_WAITING_APPROVAL: isSablon ? ['IN_PRODUCTION', 'CANCELLED', 'REFUND_REQUESTED'] : ['PROCESSING', 'CANCELLED', 'REFUND_REQUESTED'],
+                IN_PRODUCTION: isDpPayment ? ['WAITING_FINAL_PAYMENT', 'CANCELLED', 'ON_HOLD'] : ['READY_TO_SHIP', 'CANCELLED', 'ON_HOLD'],
                 WAITING_FINAL_PAYMENT: ['READY_TO_SHIP', 'CANCELLED', 'ABANDONED', 'ON_HOLD'],
-                PROCESSING: ['READY_TO_SHIP', 'READY_FOR_DELIVERY', 'FAILED', 'ON_HOLD'],
+                PROCESSING: ['READY_TO_SHIP', 'READY_FOR_DELIVERY', 'FAILED'],
                 READY_TO_SHIP: ['SHIPPED', 'DELIVERED', 'FAILED'],
-                READY_FOR_DELIVERY: ['SHIPPED', 'DELIVERED', 'FAILED', 'ON_HOLD'],
+                READY_FOR_DELIVERY: isSablon ? ['SHIPPED', 'DELIVERED', 'FAILED', 'ON_HOLD'] : ['SHIPPED', 'DELIVERED', 'FAILED'],
                 SHIPPED: ['DELIVERED', 'COMPLETED', 'FAILED', 'RETURNED'],
                 DELIVERED: ['COMPLETED', 'RETURNED'],
                 COMPLETED: [],
                 CANCELLED: [],
                 ABANDONED: [],
                 FAILED: ['PROCESSING', 'CANCELLED'],
-                ON_HOLD: ['PROCESSING', 'READY_FOR_DELIVERY', 'SHIPPED', 'CANCELLED', 'WAITING_FINAL_PAYMENT'],
+                ON_HOLD: isSablon ? ['IN_PRODUCTION', 'READY_FOR_DELIVERY', 'SHIPPED', 'CANCELLED', 'WAITING_FINAL_PAYMENT'] : ['PROCESSING', 'READY_FOR_DELIVERY', 'SHIPPED', 'CANCELLED'],
                 REFUND_REQUESTED: ['REFUNDED', 'CONFIRMED'],
                 REFUNDED: [],
                 RETURNED: []
@@ -285,6 +298,23 @@ export default function OrderDetail() {
           )}
         </div>
       </div>
+
+      {/* Biteship Pickup Workflow Helper Banner */}
+      {order.deliveryType === 'SHIPPING' && ['PROCESSING', 'IN_PRODUCTION'].includes(order.status) && !order.trackingNumber && (
+        <div className="bg-blue-50/80 text-blue-900 px-5 py-4 rounded-2xl border border-blue-100 flex items-center justify-between gap-4 shadow-sm">
+          <div className="flex items-center gap-3 text-sm">
+            <div className="w-9 h-9 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center flex-shrink-0">
+              <FiTruck className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="font-bold text-blue-900">Panduan Pengiriman Kurir ({order.shippingCourier || 'Biteship'})</p>
+              <p className="text-xs text-blue-700 mt-0.5">
+                Setelah produk selesai dikemas/diproduksi, ubah status pesanan ke <strong>READY_TO_SHIP</strong> pada pilihan di atas untuk memunculkan input berat paket dan tombol <strong>Request Pickup Kurir (Biteship)</strong>.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Overdue Banner */}
       {isOverdue && (
@@ -410,7 +440,9 @@ export default function OrderDetail() {
                   <div className="flex-1 flex flex-col justify-between">
                     <div>
                       <h4 className="font-bold text-gray-800">{itemName}</h4>
-                      {item.variant && <p className="text-sm text-gray-500 mt-0.5">Varian: {item.variant.variantName}</p>}
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        Varian: {item.variant ? item.variant.variantName : 'All Size / Standar'} • Berat: {item.unitWeightGram || item.product?.weight_gram || 250}g / pcs
+                      </p>
                     </div>
                     <div className="flex justify-between items-center mt-2">
                       <p className="text-sm font-medium text-gray-600">
@@ -500,11 +532,52 @@ export default function OrderDetail() {
             <div className="p-5 border-t border-gray-100 bg-gray-50 flex flex-col gap-3">
               <div className="flex justify-between items-center text-sm text-gray-600">
                 <span>Subtotal Produk</span>
-                <span>Rp {trueSubtotal.toLocaleString('id-ID')}</span>
+                <span className="font-medium text-gray-800">Rp {trueSubtotal.toLocaleString('id-ID')}</span>
               </div>
+
+              {tierDiscountAmount > 0 && (
+                <div className="flex justify-between items-center text-sm text-emerald-600 font-medium">
+                  <span className="flex items-center gap-2">
+                    Diskon Tier Member {order.tierDiscountPercentage ? `(${order.tierDiscountPercentage}%)` : ''}
+                    <span className="text-[10px] px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full font-bold uppercase tracking-wider">
+                      CRM Benefit
+                    </span>
+                  </span>
+                  <span>- Rp {tierDiscountAmount.toLocaleString('id-ID')}</span>
+                </div>
+              )}
+
+              {voucherDiscountAmount > 0 && (
+                <div className="flex justify-between items-center text-sm text-blue-600 font-medium">
+                  <span className="flex items-center gap-2">
+                    Diskon Voucher
+                    {order.voucherCode && (
+                      <span className="text-[10px] px-2 py-0.5 bg-blue-100 text-blue-800 rounded font-mono font-bold uppercase">
+                        {order.voucherCode}
+                      </span>
+                    )}
+                  </span>
+                  <span>- Rp {voucherDiscountAmount.toLocaleString('id-ID')}</span>
+                </div>
+              )}
+
+              {pointsDiscountAmount > 0 && (
+                <div className="flex justify-between items-center text-sm text-amber-700 font-medium">
+                  <span>Diskon Poin Loyalti (Aria Points)</span>
+                  <span>- Rp {pointsDiscountAmount.toLocaleString('id-ID')}</span>
+                </div>
+              )}
+
               <div className="flex justify-between items-center text-sm text-gray-600">
-                <span>Ongkos Kirim ({order.shippingCourier || 'Manual/Pickup'})</span>
-                <span>Rp {parseInt(order.shippingCost || 0).toLocaleString('id-ID')}</span>
+                <span className="flex flex-col">
+                  <span>Ongkos Kirim ({order.shippingCourier || 'Manual/Pickup'})</span>
+                  {order.calculatedWeight > 0 && order.deliveryType !== 'PICKUP' && (
+                    <span className="text-[11px] text-gray-400">
+                      Total Berat Rumus: {order.calculatedWeight}g (Produk {order.itemsBaseWeight || 250}g + Kemasan {order.packagingBuffer === 250 ? 'Kardus 250g' : 'Polymailer 50g'})
+                    </span>
+                  )}
+                </span>
+                <span className="font-medium text-gray-800">Rp {shippingCost.toLocaleString('id-ID')}</span>
               </div>
               
               <div className="flex justify-between items-center text-lg font-bold text-gray-800 pt-3 border-t border-gray-200">
@@ -517,7 +590,7 @@ export default function OrderDetail() {
                     <span className="text-xs px-2 py-1 bg-blue-100 text-blue-800 rounded-md border border-blue-200">PELUNASAN SABLON</span>
                   )}
                 </span>
-                <span className="text-blue-700">Rp {(trueSubtotal + parseInt(order.shippingCost || 0)).toLocaleString('id-ID')}</span>
+                <span className="text-blue-700">Rp {grandTotal.toLocaleString('id-ID')}</span>
               </div>
               
               {isDpPayment && (
@@ -534,25 +607,95 @@ export default function OrderDetail() {
               )}
             </div>
           </div>
+
+          {/* Order Status History (Audit Trail) */}
+          {order.statusHistory && order.statusHistory.length > 0 && (
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+              <div className="p-5 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <FiClock className="text-blue-600" />
+                  <h3 className="font-bold text-gray-800">Riwayat Status Pesanan (Audit Trail)</h3>
+                </div>
+                <span className="text-xs text-gray-400 font-medium">{order.statusHistory.length} aktivitas</span>
+              </div>
+              <div className="p-5">
+                <div className="space-y-4 relative before:absolute before:top-2 before:bottom-2 before:left-[7px] before:w-[2px] before:bg-gray-100">
+                  {order.statusHistory.map((hist, idx) => (
+                    <div key={idx} className="flex items-start gap-4 relative pl-6">
+                      <span
+                        className={`w-4 h-4 rounded-full absolute left-0 top-1 border-2 ${
+                          idx === 0 ? 'bg-blue-600 border-blue-600' : 'bg-white border-gray-300'
+                        }`}
+                      />
+                      <div className="flex-1 flex flex-col sm:flex-row sm:items-center justify-between gap-1 bg-gray-50/70 px-3.5 py-2.5 rounded-xl border border-gray-100">
+                        <div>
+                          <span
+                            className={`inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full mr-2 ${
+                              statusColors[hist.newStatus] || 'bg-gray-100 text-gray-800'
+                            }`}
+                          >
+                            {hist.newStatus}
+                          </span>
+                          <span className="text-xs text-gray-600">{hist.reason || 'Pembaruan status sistem'}</span>
+                        </div>
+                        <span className="text-xs text-gray-400 whitespace-nowrap">
+                          {new Date(hist.createdAt).toLocaleString('id-ID')}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Right Column - Customer & Shipping Info */}
         <div className="space-y-6">
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-            <div className="p-5 border-b border-gray-100 bg-gray-50/50 flex items-center gap-2">
-              <FiMapPin className="text-blue-600" />
-              <h3 className="font-bold text-gray-800">Alamat Pengiriman</h3>
+            <div className="p-5 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FiMapPin className="text-blue-600" />
+                <h3 className="font-bold text-gray-800">Alamat Pengiriman</h3>
+              </div>
+              {order.userId ? (
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100 uppercase">
+                  {order.customer?.tier ? `Member ${order.customer.tier}` : 'Member CRM'}
+                </span>
+              ) : (
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600 uppercase">
+                  Tamu (Guest)
+                </span>
+              )}
             </div>
             <div className="p-5">
               {deliveryAddress ? (
                 <div className="space-y-3 text-sm">
-                  <p className="font-bold text-gray-800 text-base">{deliveryAddress.fullName}</p>
-                  <p className="text-gray-600 break-words">{deliveryAddress.addressLine1}</p>
+                  <p className="font-bold text-gray-800 text-base capitalize">
+                    {deliveryAddress.fullName || [deliveryAddress.firstName, deliveryAddress.lastName].filter(Boolean).join(' ') || order.customer?.fullName || 'Kustomer'}
+                  </p>
+                  <p className="text-gray-600 break-words">{deliveryAddress.addressLine1 || deliveryAddress.address}</p>
                   <p className="text-gray-600">{deliveryAddress.city}, {deliveryAddress.postalCode}</p>
-                  <div className="pt-3 mt-3 border-t border-gray-100 space-y-1">
-                    <p className="text-gray-600"><span className="text-gray-400">Email:</span> {deliveryAddress.email}</p>
-                    <p className="text-gray-600"><span className="text-gray-400">Telepon:</span> {deliveryAddress.phone}</p>
+                  <div className="pt-3 mt-3 border-t border-gray-100 space-y-1.5">
+                    <p className="text-gray-600"><span className="text-gray-400 inline-block w-16">Email:</span> {deliveryAddress.email || order.customer?.email || '-'}</p>
+                    <p className="text-gray-600"><span className="text-gray-400 inline-block w-16">Telepon:</span> {deliveryAddress.phone || order.customer?.phone || '-'}</p>
                   </div>
+                  {(deliveryAddress.phone || order.customer?.phone) && (
+                    <div className="pt-3">
+                      <a
+                        href={`https://wa.me/${String(deliveryAddress.phone || order.customer?.phone)
+                          .replace(/[^0-9]/g, '')
+                          .replace(/^0/, '62')}?text=${encodeURIComponent(
+                          `Halo Kak ${deliveryAddress.fullName || order.customer?.fullName || ''}, kami dari Admin Arianation ingin menginformasikan terkait pesanan #${order.orderNumber}.`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-2"
+                      >
+                        Hubungi Kustomer via WhatsApp
+                      </a>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <p className="text-gray-500 text-sm">Informasi alamat tidak tersedia.</p>
@@ -561,15 +704,46 @@ export default function OrderDetail() {
           </div>
 
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-            <div className="p-5 border-b border-gray-100 bg-gray-50/50 flex items-center gap-2">
-              <FiCreditCard className="text-blue-600" />
-              <h3 className="font-bold text-gray-800">Informasi Pembayaran</h3>
-            </div>
-            <div className="p-5 space-y-4 text-sm">
-              <div className="flex justify-between">
-                <span className="text-gray-500">Metode</span>
-                <span className="font-bold text-gray-800">{order.paymentMethod || '-'}</span>
+            <div className="p-5 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FiCreditCard className="text-blue-600" />
+                <h3 className="font-bold text-gray-800">Informasi Pembayaran</h3>
               </div>
+              {order.payment?.status && (
+                <span
+                  className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full uppercase ${
+                    order.payment.status === 'COMPLETED'
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-amber-100 text-amber-700'
+                  }`}
+                >
+                  {order.payment.status === 'COMPLETED' ? 'LUNAS' : order.payment.status}
+                </span>
+              )}
+            </div>
+            <div className="p-5 space-y-3 text-sm">
+              <div className="flex justify-between items-center">
+                <span className="text-gray-500">Metode Pembayaran</span>
+                <span className="font-bold text-gray-800">{order.paymentMethod || order.payment?.method || '-'}</span>
+              </div>
+
+              {order.payment?.amount !== undefined && (
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-500">Nominal Dibayar</span>
+                  <span className="font-bold text-emerald-600">
+                    Rp {parseInt(order.payment.amount || grandTotal).toLocaleString('id-ID')}
+                  </span>
+                </div>
+              )}
+
+              {(order.payment?.paidAt || (order.payment?.status === 'COMPLETED' && order.payment?.updatedAt)) && (
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-500">Waktu Lunas</span>
+                  <span className="text-xs font-medium text-gray-700">
+                    {new Date(order.payment.paidAt || order.payment.updatedAt).toLocaleString('id-ID')}
+                  </span>
+                </div>
+              )}
               
               {/* Payment Proof rendering if exists */}
               {order.payment && order.payment.proofUrl ? (
@@ -580,13 +754,15 @@ export default function OrderDetail() {
                   </a>
                 </div>
               ) : order.payment ? (
-                order.paymentMethod === 'XENDIT' && order.payment.status === 'COMPLETED' ? (
-                  <div className="pt-3 border-t border-gray-100 text-green-600 flex flex-col gap-1">
-                    <div className="flex items-center gap-2 font-medium">
-                      <FiCheckCircle /> Lunas terverifikasi otomatis
+                (order.paymentMethod === 'XENDIT' || order.payment.method === 'XENDIT') && order.payment.status === 'COMPLETED' ? (
+                  <div className="pt-3 border-t border-gray-100 text-emerald-700 bg-emerald-50/60 p-3 rounded-xl border border-emerald-100 flex flex-col gap-1.5">
+                    <div className="flex items-center gap-2 font-semibold text-xs">
+                      <FiCheckCircle className="flex-shrink-0" /> Lunas terverifikasi otomatis (Xendit)
                     </div>
                     {order.payment.xenditId && (
-                      <span className="text-xs text-gray-400">Ref: {order.payment.xenditId}</span>
+                      <div className="text-[11px] text-gray-600 font-mono break-all bg-white px-2 py-1 rounded border border-emerald-100">
+                        Ref: {order.payment.xenditId}
+                      </div>
                     )}
                   </div>
                 ) : (
@@ -735,11 +911,29 @@ export default function OrderDetail() {
       </table>
 
       <div className="flex justify-end mb-8">
-        <div className="w-64">
+        <div className="w-72">
           <div className="flex justify-between py-1 text-sm">
             <span>Subtotal Produk:</span>
             <span>Rp {trueSubtotal.toLocaleString('id-ID')}</span>
           </div>
+          {tierDiscountAmount > 0 && (
+            <div className="flex justify-between py-1 text-sm text-gray-700">
+              <span>Diskon Tier Member {order.tierDiscountPercentage ? `(${order.tierDiscountPercentage}%)` : ''}:</span>
+              <span>- Rp {tierDiscountAmount.toLocaleString('id-ID')}</span>
+            </div>
+          )}
+          {voucherDiscountAmount > 0 && (
+            <div className="flex justify-between py-1 text-sm text-gray-700">
+              <span>Diskon Voucher {order.voucherCode ? `(${order.voucherCode})` : ''}:</span>
+              <span>- Rp {voucherDiscountAmount.toLocaleString('id-ID')}</span>
+            </div>
+          )}
+          {pointsDiscountAmount > 0 && (
+            <div className="flex justify-between py-1 text-sm text-gray-700">
+              <span>Diskon Aria Points:</span>
+              <span>- Rp {pointsDiscountAmount.toLocaleString('id-ID')}</span>
+            </div>
+          )}
           {isDpPayment && (
             <div className="flex justify-between py-1 text-sm text-gray-600">
               <span>Telah Dibayar (DP):</span>
@@ -748,11 +942,11 @@ export default function OrderDetail() {
           )}
           <div className="flex justify-between py-1 text-sm">
             <span>Ongkos Kirim ({order.shippingCourier || '-'}):</span>
-            <span>Rp {parseInt(order.shippingCost || 0).toLocaleString('id-ID')}</span>
+            <span>Rp {shippingCost.toLocaleString('id-ID')}</span>
           </div>
           <div className="flex justify-between py-2 mt-2 font-bold text-lg border-t border-black">
             <span>Total Tagihan Saat Ini:</span>
-            <span>Rp {(isDpPayment ? sisaTagihan + parseInt(order.shippingCost || 0) : trueSubtotal + parseInt(order.shippingCost || 0)).toLocaleString('id-ID')}</span>
+            <span>Rp {(isDpPayment ? sisaTagihan + shippingCost : grandTotal).toLocaleString('id-ID')}</span>
           </div>
         </div>
       </div>

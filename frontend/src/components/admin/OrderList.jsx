@@ -45,6 +45,9 @@ export default function OrderList() {
 
   const refreshOrders = async () => {
     try {
+      setLoading(true);
+      setError(null);
+      setMessage(null);
       const params = {};
       if (statusFilter !== 'all') params.status = statusFilter;
 
@@ -52,6 +55,8 @@ export default function OrderList() {
       setOrders(response.data.data || []);
     } catch (e) {
       setError(e?.response?.data?.message || 'Gagal menyegarkan daftar PO');
+    } finally {
+      setLoading(false);
     }
   };
 

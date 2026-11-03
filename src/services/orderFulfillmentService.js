@@ -11,14 +11,13 @@ const validTransitions = {
     'CANCELLED',
     'READY_TO_SHIP',
     'PROCESSING',
-    'ON_HOLD',
     'IN_PRODUCTION',
   ],
   CONFIRMED: ['PROCESSING', 'CANCELLED', 'REFUND_REQUESTED', 'IN_PRODUCTION', 'READY_TO_SHIP'],
   PAID_WAITING_APPROVAL: ['PROCESSING', 'IN_PRODUCTION', 'CANCELLED', 'REFUND_REQUESTED'],
-  IN_PRODUCTION: ['WAITING_FINAL_PAYMENT', 'CANCELLED', 'READY_TO_SHIP'],
+  IN_PRODUCTION: ['WAITING_FINAL_PAYMENT', 'CANCELLED', 'READY_TO_SHIP', 'ON_HOLD'],
   WAITING_FINAL_PAYMENT: ['READY_TO_SHIP', 'CANCELLED', 'ABANDONED', 'ON_HOLD'],
-  PROCESSING: ['READY_TO_SHIP', 'READY_FOR_DELIVERY', 'FAILED', 'ON_HOLD'],
+  PROCESSING: ['READY_TO_SHIP', 'READY_FOR_DELIVERY', 'FAILED'],
   READY_TO_SHIP: ['SHIPPED', 'FAILED'],
   READY_FOR_DELIVERY: ['SHIPPED', 'FAILED', 'ON_HOLD'],
   SHIPPED: ['DELIVERED', 'COMPLETED', 'FAILED', 'RETURNED'],
@@ -61,7 +60,19 @@ const validateStatusTransition = (currentStatus, newStatus) => {
  */
 const validateTransitionRules = async (trx, order, newStatus) => {
   // Check if it's a Custom Sablon order
-  const isCustomSablon = await trx('designRequest').where('orderId', order.id).first();
+  const isCustomSablon =
+    (order.orderNumber && order.orderNumber.startsWith('SAB-')) ||
+    Boolean(await trx('designRequest').where('orderId', order.id).first());
+
+  // ON_HOLD, IN_PRODUCTION, WAITING_FINAL_PAYMENT, and ABANDONED are exclusively for Custom Sablon orders
+  if (
+    !isCustomSablon &&
+    ['ON_HOLD', 'IN_PRODUCTION', 'WAITING_FINAL_PAYMENT', 'ABANDONED'].includes(newStatus)
+  ) {
+    throw new BadRequestError(
+      `Status ${newStatus} hanya berlaku untuk transaksi Custom Sablon, tidak untuk transaksi Fashion Retail`
+    );
+  }
 
   if (isCustomSablon) {
     if (

@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
  * Breadcrumb Navigation component dengan JSON-LD schema
  * Auto-generates breadcrumb dari current URL path
  */
-export default function Breadcrumb({ customLabels = {} }) {
+export default function Breadcrumb({ customLabels = {}, customPaths = {} }) {
   const location = useLocation();
   const { t } = useTranslation('translation', { keyPrefix: 'breadcrumb' });
   const pathname = location.pathname;
@@ -19,16 +19,24 @@ export default function Breadcrumb({ customLabels = {} }) {
     { label: t('home', 'Home'), path: '/' },
   ];
 
+  const defaultCustomPaths = {
+    'order-tracking': '/account?tab=orders',
+    ...customPaths,
+  };
+
   let currentPath = '';
-  segments.forEach((segment, index) => {
+  segments.forEach((segment) => {
     currentPath += `/${segment}`;
 
     // Translates segments like 'cart', 'products', 'checkout', etc.
-    const translatedSegment = t(segment, customLabels[segment] || segment.charAt(0).toUpperCase() + segment.slice(1));
-    
+    const translatedSegment = t(
+      segment,
+      customLabels[segment] || segment.charAt(0).toUpperCase() + segment.slice(1)
+    );
+
     breadcrumbItems.push({
       label: translatedSegment,
-      path: currentPath,
+      path: defaultCustomPaths[segment] || currentPath,
     });
   });
 
@@ -44,7 +52,7 @@ export default function Breadcrumb({ customLabels = {} }) {
     })),
   };
 
-  // Only show breadcrumb if more than 2 items (not on homepage)
+  // Only show breadcrumb if more than 1 item (not on homepage)
   if (breadcrumbItems.length <= 1) {
     return null;
   }
@@ -58,24 +66,24 @@ export default function Breadcrumb({ customLabels = {} }) {
 
       {/* Breadcrumb Navigation */}
       <nav
-        className="bg-gray-50 py-3 px-4 mb-6 rounded"
+        className="bg-gray-50 dark:bg-gray-900 py-3 px-4 mb-6 rounded"
         aria-label="Breadcrumb"
       >
         <ol className="flex items-center space-x-2 text-sm">
           {breadcrumbItems.map((item, index) => (
-            <li key={item.path} className="flex items-center">
+            <li key={`${item.path}-${index}`} className="flex items-center">
               {index > 0 && <span className="text-gray-400 mx-2">›</span>}
 
               {index === breadcrumbItems.length - 1 ? (
                 // Last item - not a link
-                <span className="font-semibold text-gray-900" aria-current="page">
+                <span className="font-semibold text-gray-900 dark:text-white" aria-current="page">
                   {item.label}
                 </span>
               ) : (
                 // Link to previous pages
                 <Link
                   to={item.path}
-                  className="text-blue-600 hover:text-blue-800 underline"
+                  className="text-blue-600 dark:text-blue-400 hover:text-blue-800 underline"
                 >
                   {item.label}
                 </Link>

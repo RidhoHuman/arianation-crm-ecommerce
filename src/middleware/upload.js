@@ -102,16 +102,18 @@ const designFileStorage = USE_SUPABASE
 // ============================================================
 
 const imageFileFilter = (req, file, cb) => {
-  const allowedExtensions = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.jfif'];
+  const allowedExtensions = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.jfif', '.pdf'];
   const fileExtension = path.extname(file.originalname).toLowerCase();
   // Basic extension check
   if (!allowedExtensions.includes(fileExtension)) {
-    return cb(new Error(`Image type not allowed. Allowed: ${allowedExtensions.join(', ')}`));
+    return cb(new Error(`File type not allowed. Allowed: ${allowedExtensions.join(', ')}`));
   }
 
-  // MIME type sanity check
-  if (!file.mimetype || !file.mimetype.startsWith('image/')) {
-    return cb(new Error('Invalid image MIME type'));
+  // MIME type sanity check (allow images and PDF for Size Guide)
+  const isImage = file.mimetype && file.mimetype.startsWith('image/');
+  const isPdf = fileExtension === '.pdf' && file.mimetype === 'application/pdf';
+  if (!isImage && !isPdf) {
+    return cb(new Error('Invalid file MIME type. Allowed: JPG, PNG, WEBP, PDF'));
   }
 
   cb(null, true);

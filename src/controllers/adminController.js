@@ -545,29 +545,59 @@ const getOrderDetail = async (req, res, next) => {
         'orderItem.subtotal',
         'product.productName',
         'product.price',
+        'product.weight_gram',
+        'productCategory.categoryName',
         'product.imageUrl as productImage',
         knex.raw('??, ??, ?? as ??', ['v.variantName', 'v.color', 'v.imageUrl', 'variantImage'])
       )
       .leftJoin('product', 'orderItem.productId', 'product.id')
+      .leftJoin('productCategory', 'product.categoryId', 'productCategory.id')
       .leftJoin('productVariant as v', 'orderItem.variantId', 'v.id')
       .where('orderItem.orderId', id);
 
-    const items = rawItems.map((item) => ({
-      ...item,
-      product: item.productId
-        ? {
-            productName: item.productName,
-            price: item.price,
-            imageUrl: item.productImage,
-          }
-        : null,
-      variant: item.variantId
-        ? {
-            variantName: item.variantName + (item.color ? ` - ${item.color}` : ''),
-            imageUrl: item.variantImage,
-          }
-        : null,
-    }));
+    const resolveFallbackWeight = (categoryName, productName) => {
+      const catAndName = `${categoryName || ''} ${productName || ''}`.toLowerCase();
+      if (catAndName.includes('topi')) return 100;
+      if (
+        catAndName.includes('tas') ||
+        catAndName.includes('spunbond') ||
+        catAndName.includes('tote') ||
+        catAndName.includes('goodie')
+      )
+        return 150;
+      if (catAndName.includes('lanyard') || catAndName.includes('id card')) return 50;
+      if (
+        catAndName.includes('jaket') ||
+        catAndName.includes('jacket') ||
+        catAndName.includes('hoodie') ||
+        catAndName.includes('sweater')
+      )
+        return 500;
+      return 250;
+    };
+
+    const items = rawItems.map((item) => {
+      const unitWeightGram =
+        Number(item.weight_gram) || resolveFallbackWeight(item.categoryName, item.productName);
+      return {
+        ...item,
+        unitWeightGram,
+        product: item.productId
+          ? {
+              productName: item.productName,
+              price: item.price,
+              imageUrl: item.productImage,
+              weight_gram: unitWeightGram,
+            }
+          : null,
+        variant: item.variantId
+          ? {
+              variantName: item.variantName + (item.color ? ` - ${item.color}` : ''),
+              imageUrl: item.variantImage,
+            }
+          : null,
+      };
+    });
 
     // Get payment info
     const payment = await knex('payment').where('orderId', id).first();
@@ -589,9 +619,41 @@ const getOrderDetail = async (req, res, next) => {
         'printPosition',
         'printSize',
         'colorPreferences',
-        'sizeBreakdown'
+        'sizeBreakdown',
+        'quantity',
+        'productTypeForSablon',
+        'estimatedPrice',
+        'deadline'
       )
       .where('orderId', id);
+
+    // Hitung berat paket otomatis sesuai rumus (Berat Produk x Qty + Buffer Kemasan Dinamis 50g/250g)
+    let totalItemsQty = 0;
+    let itemsBaseWeight = 0;
+    if (items.length > 0) {
+      for (const item of items) {
+        const qty = Number(item.quantity) || 1;
+        totalItemsQty += qty;
+        itemsBaseWeight += (item.unitWeightGram || 250) * qty;
+      }
+    } else if (designRequests.length > 0) {
+      for (const dr of designRequests) {
+        let qty = Number(dr.quantity) || 1;
+        if (dr.sizeBreakdown) {
+          try {
+            const parsed =
+              typeof dr.sizeBreakdown === 'object' ? dr.sizeBreakdown : JSON.parse(dr.sizeBreakdown);
+            const sum = Object.values(parsed).reduce((acc, val) => acc + (parseInt(val, 10) || 0), 0);
+            if (sum > 0) qty = sum;
+          } catch (e) {}
+        }
+        totalItemsQty += qty;
+        const unitW = resolveFallbackWeight('', dr.productTypeForSablon || dr.designTitle);
+        itemsBaseWeight += unitW * qty;
+      }
+    }
+    const packagingBuffer = totalItemsQty > 0 ? (totalItemsQty < 3 ? 50 : 250) : 0;
+    const calculatedWeight = Number(order.actualWeight) || itemsBaseWeight + packagingBuffer || 250;
 
     // Get order status history for cancellation reasons
     const statusHistory = await knex('orderStatusHistory')
@@ -602,16 +664,40 @@ const getOrderDetail = async (req, res, next) => {
     const refundRequestHistory = statusHistory.find((h) => h.newStatus === 'REFUND_REQUESTED');
     const cancelReason = refundRequestHistory ? refundRequestHistory.reason : null;
 
+    let customer = null;
+    if (order.userId) {
+      const userRecord = await knex('user')
+        .select('id', 'fullName', 'email', 'phone', 'tier', 'points')
+        .where('id', order.userId)
+        .first()
+        .catch(() => null);
+      const profileRecord = await knex('customerProfile')
+        .where('userId', order.userId)
+        .first()
+        .catch(() => null);
+      if (userRecord || profileRecord) {
+        customer = {
+          ...(userRecord || {}),
+          tier: userRecord?.tier || profileRecord?.loyaltyTier || null,
+          points: userRecord?.points ?? profileRecord?.loyaltyPoints ?? 0,
+        };
+      }
+    }
+
     return sendSuccess(
       res,
       {
         ...order,
+        customer,
         items,
         payment,
         tracking,
         designRequests,
         statusHistory,
         cancelReason,
+        itemsBaseWeight,
+        packagingBuffer,
+        calculatedWeight,
       },
       'Order detail retrieved successfully'
     );
@@ -1429,22 +1515,29 @@ const requestPickup = async (req, res, next) => {
 
     const orderItems = await knex('orderItem')
       .join('product', 'orderItem.productId', '=', 'product.id')
-      .select('orderItem.*', 'product.productName', 'product.weight')
+      .select('orderItem.*', 'product.productName', 'product.weight_gram')
       .where('orderId', id);
 
     let totalWeight = Number(req.body.actualWeight) || order.actualWeight || 0;
+    let totalQty = 0;
 
     let items = orderItems.map((item) => {
-      const itemWeight = item.weight || 250;
-      if (!order.actualWeight && !req.body.actualWeight) totalWeight += itemWeight * item.quantity;
+      const itemWeight = Number(item.weight_gram) || 250;
+      const qty = Number(item.quantity) || 1;
+      totalQty += qty;
+      if (!order.actualWeight && !req.body.actualWeight) totalWeight += itemWeight * qty;
       return {
         name: item.productName || 'Product',
         description: `Variant: ${item.variantId || 'Default'}`,
         value: item.unitPrice || 100000,
         weight: itemWeight,
-        quantity: item.quantity || 1,
+        quantity: qty,
       };
     });
+
+    if (!order.actualWeight && !req.body.actualWeight && totalQty > 0) {
+      totalWeight += totalQty < 3 ? 50 : 250;
+    }
 
     if (items.length === 0) {
       items = [

@@ -64,6 +64,7 @@ const productService = {
         'product.isSale',
         'product.salePrice',
         'product.imageUrls',
+        'product.sizeChartImage',
         'product.weight_gram',
         'product.createdAt',
         'product.updatedAt'
@@ -158,6 +159,7 @@ const productService = {
     productType,
     productTypeId = null,
     imageUrl = '',
+    sizeChartImage = null,
     businessType,
     isActive = true,
     tags = null,
@@ -181,6 +183,7 @@ const productService = {
       productType,
       productTypeId,
       imageUrl,
+      sizeChartImage,
       businessType,
       isActive,
       tags,

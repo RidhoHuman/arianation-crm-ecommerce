@@ -23,7 +23,9 @@ export default function StoreSettingsManager() {
     tier_platinum_min: '',
     tier_silver_discount: '',
     tier_gold_discount: '',
-    tier_platinum_discount: ''
+    tier_platinum_discount: '',
+    shipping_returns_info_id: '',
+    shipping_returns_info_en: ''
   });
   const [couriers, setCouriers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -512,6 +514,43 @@ export default function StoreSettingsManager() {
                 <p className="text-xs text-gray-500 mt-2">
                   Instruksi ini akan ditampilkan kepada kustomer saat mereka memilih opsi "Ambil di Toko", dan juga akan disertakan dalam email konfirmasi.
                 </p>
+              </div>
+
+              <div className="md:col-span-2 pt-4 border-t border-gray-100 dark:border-gray-700">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-gray-800 dark:text-gray-200 mb-1">
+                  Keterangan "Pengiriman & Pengembalian" di Halaman Detail Produk
+                </h4>
+                <p className="text-xs text-gray-500 mb-4">
+                  Atur teks informasi yang muncul pada bagian akordion <strong>Pengiriman & Pengembalian (Shipping & Returns)</strong> di setiap halaman produk retail. Mendukung dua bahasa (ID & EN).
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
+                      Keterangan Bahasa Indonesia (ID)
+                    </label>
+                    <textarea
+                      name="shipping_returns_info_id"
+                      value={settings.shipping_returns_info_id || ''}
+                      onChange={handleChange}
+                      rows={5}
+                      className="w-full border border-gray-300 dark:border-gray-600 rounded-lg p-3 text-sm focus:ring-2 focus:ring-aria-maroon dark:bg-gray-700 dark:text-white"
+                      placeholder="Tuliskan kebijakan pengiriman & pengembalian dalam Bahasa Indonesia..."
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
+                      Keterangan Bahasa Inggris (EN)
+                    </label>
+                    <textarea
+                      name="shipping_returns_info_en"
+                      value={settings.shipping_returns_info_en || ''}
+                      onChange={handleChange}
+                      rows={5}
+                      className="w-full border border-gray-300 dark:border-gray-600 rounded-lg p-3 text-sm focus:ring-2 focus:ring-aria-maroon dark:bg-gray-700 dark:text-white"
+                      placeholder="Write the shipping & returns policy in English..."
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>

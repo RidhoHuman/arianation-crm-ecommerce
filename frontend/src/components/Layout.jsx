@@ -41,11 +41,11 @@ export default function Layout() {
   const [openMegaMenu, setOpenMegaMenu] = useState(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const cartItemCount = useCartStore((s) => s.items.reduce((acc, item) => acc + item.quantity, 0));
-  
+
   const [isScrolled, setIsScrolled] = useState(false);
   const isHomePage = location.pathname === '/';
   const isTransparent = isHomePage && !isScrolled;
-  
+
   const language = useUIStore((s) => s.language);
   const setLanguage = useUIStore((s) => s.setLanguage);
   const theme = useUIStore((s) => s.theme);
@@ -70,7 +70,7 @@ export default function Layout() {
     fetchCategories({ businessType: 'FASHION_RETAIL' });
     fetchCollections();
     fetchTypes({ isActive: true });
-    
+
     const handleScroll = () => {
       setIsScrolled(window.scrollY > 20);
     };
@@ -118,10 +118,10 @@ export default function Layout() {
       <div className="print:hidden"><RewardBanner /></div>
       <header className={`sticky w-full top-0 z-50 transition-all duration-500 print:hidden ${isTransparent ? 'bg-transparent text-white border-transparent' : 'bg-white dark:bg-aria-charcoal text-aria-charcoal dark:text-white border-b border-aria-lightgray dark:border-gray-800 shadow-sm'}`}>
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-20 flex items-center justify-between">
-          
+
           {/* Left Side - Mobile Menu & Desktop Navigation */}
           <div className="flex-1 flex items-center justify-start">
-            <button 
+            <button
               className={`md:hidden p-1 -ml-1 transition-colors ${isTransparent ? 'text-white hover:text-gray-300' : 'text-aria-charcoal dark:text-white hover:text-aria-maroon'}`}
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
               aria-label="Toggle Menu"
@@ -139,48 +139,48 @@ export default function Layout() {
                 </svg>
               )}
             </button>
-            
+
             <nav className="hidden md:flex gap-4 lg:gap-8 text-[10px] lg:text-[11px] xl:text-xs font-medium tracking-[0.1em] xl:tracking-[0.15em] uppercase items-center relative">
               {/* SHOP Mega Menu */}
-              <div 
+              <div
                 className="relative group h-full flex items-center"
                 onMouseEnter={() => setOpenMegaMenu('shop')}
                 onMouseLeave={() => setOpenMegaMenu(null)}
               >
-                <button className={`transition-colors py-6 px-1 ${isTransparent ? 'text-white hover:text-gray-300' : 'text-aria-charcoal dark:text-white hover:text-aria-maroon dark:hover:text-gray-300'}`}>
+                <button className={`uppercase transition-colors py-6 px-1 ${isTransparent ? 'text-white hover:text-gray-300' : 'text-aria-charcoal dark:text-white hover:text-aria-maroon dark:hover:text-gray-300'}`}>
                   {t('shop')}
                 </button>
                 {openMegaMenu === 'shop' && (
                   <div className="absolute top-full left-0 w-[600px] bg-white dark:bg-black border border-aria-lightgray dark:border-gray-800 shadow-[0_20px_40px_rgba(0,0,0,0.08)] p-10 grid grid-cols-2 gap-10">
-                      {Object.entries(menuCategories.shop.columns).map(([col, items]) => (
-                        <div key={col}>
-                          <h3 className="text-xs font-bold text-aria-charcoal dark:text-white mb-6 tracking-widest">{col}</h3>
-                          <ul className="space-y-4">
-                            {items.map((item) => (
-                              <li key={item.name}>
-                                <Link 
-                                  to={item.href}
-                                  onClick={() => setOpenMegaMenu(null)}
-                                  className="text-xs text-gray-500 dark:text-gray-400 hover:text-aria-maroon dark:hover:text-white transition-colors"
-                                >
-                                  {item.name}
-                                </Link>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ))}
+                    {Object.entries(menuCategories.shop.columns).map(([col, items]) => (
+                      <div key={col}>
+                        <h3 className="text-xs font-bold text-aria-charcoal dark:text-white mb-6 tracking-widest">{col}</h3>
+                        <ul className="space-y-4">
+                          {items.map((item) => (
+                            <li key={item.name}>
+                              <Link
+                                to={item.href}
+                                onClick={() => setOpenMegaMenu(null)}
+                                className="text-xs text-gray-500 dark:text-gray-400 hover:text-aria-maroon dark:hover:text-white transition-colors"
+                              >
+                                {item.name}
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
 
               {/* COLLECTION Mega Menu */}
-              <div 
+              <div
                 className="relative group h-full flex items-center"
                 onMouseEnter={() => setOpenMegaMenu('collection')}
                 onMouseLeave={() => setOpenMegaMenu(null)}
               >
-                <button className={`transition-colors py-6 px-1 ${isTransparent ? 'text-white hover:text-gray-300' : 'text-aria-charcoal dark:text-white hover:text-aria-maroon dark:hover:text-gray-300'}`}>
+                <button className={`uppercase transition-colors py-6 px-1 ${isTransparent ? 'text-white hover:text-gray-300' : 'text-aria-charcoal dark:text-white hover:text-aria-maroon dark:hover:text-gray-300'}`}>
                   {t('collection')}
                 </button>
                 {openMegaMenu === 'collection' && (
@@ -191,7 +191,7 @@ export default function Layout() {
                         <ul className="space-y-4">
                           {items.map((item) => (
                             <li key={item.name}>
-                              <Link 
+                              <Link
                                 to={item.href}
                                 onClick={() => setOpenMegaMenu(null)}
                                 className="text-xs text-gray-500 dark:text-gray-400 hover:text-aria-maroon dark:hover:text-white transition-colors"
@@ -220,19 +220,19 @@ export default function Layout() {
           {/* Center - Logo */}
           <div className="flex-shrink-0 flex items-center justify-center">
             <Link to="/" className="flex items-center hover:opacity-70 transition-opacity" onClick={() => setIsMobileMenuOpen(false)}>
-              <img 
-                src="/logo_AriaNation-removebg-preview.svg" 
-                alt="Arianation Logo" 
+              <img
+                src="/logo_AriaNation-removebg-preview.svg"
+                alt="Arianation Logo"
                 className="w-10 h-10 md:w-12 md:h-12 transition-all duration-300 object-contain"
               />
             </Link>
           </div>
-          
+
           {/* Right Side - Auth, Toggles, Search & Cart */}
           <div className="flex-1 flex gap-3 sm:gap-5 text-[10px] lg:text-[11px] xl:text-xs font-medium tracking-widest uppercase items-center justify-end">
-            
+
             <div className="flex items-center">
-              <button 
+              <button
                 onClick={toggleLanguage}
                 className={`transition-colors font-bold px-2 py-1 rounded ${isTransparent ? 'text-white/80 hover:text-white' : 'text-gray-500 hover:text-aria-maroon dark:hover:text-white'}`}
               >
@@ -240,13 +240,13 @@ export default function Layout() {
               </button>
             </div>
 
-            <button 
+            <button
               onClick={() => setIsSearchOpen(!isSearchOpen)}
               className={`transition-colors ${isTransparent ? 'text-white hover:text-gray-300' : 'text-aria-charcoal dark:text-white hover:text-aria-maroon dark:hover:text-gray-300'}`}
             >
               <Search className="w-4 h-4 lg:w-5 lg:h-5" />
             </button>
-            
+
             {isAuthenticated && user && <NotificationBell />}
 
             {isAuthenticated && user ? (
@@ -259,17 +259,19 @@ export default function Layout() {
                 <Link to={user.role === 'ADMIN' || user.role === 'OWNER' ? "/admin" : "/account"} className={`hidden md:inline-block transition-colors ${isTransparent ? 'text-white hover:text-gray-300' : 'text-aria-charcoal dark:text-gray-300 hover:text-aria-maroon dark:hover:text-white'}`}>
                   {user.role === 'OWNER' ? 'Owner' : user.role === 'ADMIN' ? 'Admin' : t('account')}
                 </Link>
-                <button
-                  onClick={handleLogout}
-                  className={`hidden md:inline-block transition-colors ${isTransparent ? 'text-white hover:text-red-300' : 'text-gray-500 hover:text-aria-maroon dark:hover:text-red-400'}`}
-                >
+                <button className={`uppercase transition-colors py-6 px-1 ${isTransparent ? 'text-white hover:text-gray-300' : 'text-aria-charcoal dark:text-white hover:text-aria-maroon dark:hover:text-gray-300'}`}>
                   {t('logout')}
                 </button>
               </div>
             ) : (
-              <Link to="/login" className={`hidden md:inline-block transition-colors ${isTransparent ? 'text-white hover:text-gray-300' : 'text-aria-charcoal dark:text-gray-300 hover:text-aria-maroon dark:hover:text-white'}`}>
-                {t('login')}
-              </Link>
+              <div className="hidden md:flex items-center gap-4 xl:gap-5">
+                <Link to="/track-order" className={`transition-colors ${isTransparent ? 'text-white hover:text-gray-300' : 'text-aria-charcoal dark:text-gray-300 hover:text-aria-maroon dark:hover:text-white'}`}>
+                  {language === 'EN' ? 'Track Order' : 'Lacak Pesanan'}
+                </Link>
+                <Link to="/login" className={`transition-colors ${isTransparent ? 'text-white hover:text-gray-300' : 'text-aria-charcoal dark:text-gray-300 hover:text-aria-maroon dark:hover:text-white'}`}>
+                  {t('login')}
+                </Link>
+              </div>
             )}
             <Link to="/cart" className={`transition-colors flex items-center relative gap-2 ml-1 ${isTransparent ? 'text-white hover:text-gray-300' : 'text-aria-charcoal dark:text-white hover:text-aria-maroon dark:hover:text-gray-300'}`}>
               <svg className="w-4 h-4 lg:w-5 lg:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="21" r="1"></circle><circle cx="20" cy="21" r="1"></circle><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path></svg>
@@ -333,10 +335,29 @@ export default function Layout() {
                   {t('about')}
                 </Link>
 
+                {!isAuthenticated && (
+                  <>
+                    <Link
+                      to="/track-order"
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className="font-bold text-sm tracking-widest hover:text-aria-maroon dark:hover:text-gray-300 uppercase"
+                    >
+                      {language === 'EN' ? 'Track Order' : 'Lacak Pesanan'}
+                    </Link>
+                    <Link
+                      to="/login"
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className="font-bold text-sm tracking-widest text-aria-maroon dark:text-white hover:opacity-80 uppercase"
+                    >
+                      {t('login')}
+                    </Link>
+                  </>
+                )}
+
                 {isAuthenticated && user && (
-                  <Link 
-                    to={user.role === 'ADMIN' || user.role === 'OWNER' ? "/admin" : "/account"} 
-                    onClick={() => setIsMobileMenuOpen(false)} 
+                  <Link
+                    to={user.role === 'ADMIN' || user.role === 'OWNER' ? "/admin" : "/account"}
+                    onClick={() => setIsMobileMenuOpen(false)}
                     className="font-bold text-sm tracking-widest text-blue-600 dark:text-blue-400 hover:text-aria-maroon uppercase"
                   >
                     {user.role === 'OWNER' ? 'Owner Panel' : user.role === 'ADMIN' ? 'Admin Panel' : t('account')}
@@ -348,9 +369,9 @@ export default function Layout() {
         )}
 
         {/* Desktop/Tablet Search Bar Overlay */}
-        <SearchDrawer 
-          isOpen={isSearchOpen} 
-          onClose={() => setIsSearchOpen(false)} 
+        <SearchDrawer
+          isOpen={isSearchOpen}
+          onClose={() => setIsSearchOpen(false)}
         />
       </header>
 
@@ -378,6 +399,7 @@ export default function Layout() {
             <div>
               <h3 className="text-xs font-bold text-aria-charcoal dark:text-white mb-6 tracking-widest uppercase">{t('support')}</h3>
               <ul className="space-y-4 text-sm text-gray-500 dark:text-gray-400">
+                <li><Link to="/track-order" className="hover:text-aria-maroon dark:hover:text-white transition-colors">{language === 'EN' ? 'Track Order' : 'Lacak Pesanan'}</Link></li>
                 <li><Link to="/contact" className="hover:text-aria-maroon dark:hover:text-white transition-colors">{t('contactUs')}</Link></li>
                 <li><Link to="/faq" className="hover:text-aria-maroon dark:hover:text-white transition-colors">FAQ</Link></li>
               </ul>
@@ -394,8 +416,8 @@ export default function Layout() {
           <div className="border-t border-aria-lightgray dark:border-gray-800 pt-8 flex flex-col md:flex-row justify-between items-center gap-4">
             <p className="text-xs text-gray-400 tracking-wider">&copy; {new Date().getFullYear()} ARIANATION. ALL RIGHTS RESERVED.</p>
             <div className="flex gap-6">
-               <a href="#" className="text-xs text-gray-400 hover:text-aria-maroon dark:hover:text-white font-medium uppercase tracking-widest">Instagram</a>
-               <a href="#" className="text-xs text-gray-400 hover:text-aria-maroon dark:hover:text-white font-medium uppercase tracking-widest">Twitter</a>
+              <a href="#" className="text-xs text-gray-400 hover:text-aria-maroon dark:hover:text-white font-medium uppercase tracking-widest">Instagram</a>
+              <a href="#" className="text-xs text-gray-400 hover:text-aria-maroon dark:hover:text-white font-medium uppercase tracking-widest">Twitter</a>
             </div>
           </div>
         </div>

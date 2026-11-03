@@ -42,6 +42,7 @@ import ProductsListing from './pages/ProductsListing';
 import CategoryPage from './pages/CategoryPage';
 import CartPage from './pages/Cart';
 import OrderTracking from './pages/OrderTracking';
+import TrackOrderLookup from './pages/TrackOrderLookup';
 import DesignRequest from './pages/DesignRequest';
 import AccountPage from './pages/AccountPage';
 import InvoicePage from './pages/InvoicePage';
@@ -72,6 +73,7 @@ function AnimatedRoutes() {
           <Route path="/checkout" element={<PageTransition><CheckoutPage /></PageTransition>} />
           <Route path="/checkout-pelunasan/:id" element={<PageTransition><CheckoutPelunasan /></PageTransition>} />
           <Route path="/checkout-sablon/:id" element={<PageTransition><CheckoutSablon /></PageTransition>} />
+          <Route path="/track-order" element={<PageTransition><TrackOrderLookup /></PageTransition>} />
           <Route path="/order-tracking/:id" element={<PageTransition><OrderTracking /></PageTransition>} />
           <Route path="/invoice/:id" element={<PageTransition><InvoicePage /></PageTransition>} />
           <Route path="/dashboard" element={<PageTransition><DashboardPage /></PageTransition>} />

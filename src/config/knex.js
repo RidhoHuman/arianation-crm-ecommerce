@@ -48,7 +48,7 @@ const db = knex({
   useNullAsDefault: process.env.NODE_ENV === 'test',
   pool: {
     min: process.env.NODE_ENV === 'test' ? 0 : 2,
-    max: process.env.NODE_ENV === 'test' ? 1 : 10,
+    max: process.env.NODE_ENV === 'test' ? 1 : 25,
     acquireTimeoutMillis: 30000,
     idleTimeoutMillis: 30000,
   },

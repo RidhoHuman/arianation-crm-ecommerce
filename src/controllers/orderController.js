@@ -51,6 +51,122 @@ const getAllOrders = async (req, res, next) => {
   }
 };
 
+const normalizePhoneNumber = (phone) => {
+  if (!phone || typeof phone !== 'string') return '';
+  let digits = phone.replace(/[^0-9]/g, '');
+  if (digits.startsWith('62')) {
+    digits = '0' + digits.slice(2);
+  } else if (digits.startsWith('8')) {
+    digits = '0' + digits;
+  }
+  return digits;
+};
+
+const verifyOrderContact = async (order, rawContact) => {
+  if (!order || !rawContact || typeof rawContact !== 'string') return false;
+  const input = rawContact.trim();
+  if (!input) return false;
+
+  const inputEmail = input.toLowerCase();
+  const inputPhone = normalizePhoneNumber(input);
+
+  const validEmails = new Set();
+  const validPhones = new Set();
+
+  if (order.guestEmail) {
+    validEmails.add(String(order.guestEmail).trim().toLowerCase());
+  }
+
+  if (order.deliveryAddress) {
+    try {
+      const addr =
+        typeof order.deliveryAddress === 'string'
+          ? JSON.parse(order.deliveryAddress)
+          : order.deliveryAddress;
+      if (addr?.email) validEmails.add(String(addr.email).trim().toLowerCase());
+      if (addr?.phone) {
+        const norm = normalizePhoneNumber(String(addr.phone));
+        if (norm) validPhones.add(norm);
+      }
+    } catch (e) {
+      // ignore invalid JSON
+    }
+  }
+
+  if (order.userId) {
+    const user = await knex('user')
+      .where('id', order.userId)
+      .select('email', 'phone')
+      .first();
+    if (user?.email) validEmails.add(String(user.email).trim().toLowerCase());
+    if (user?.phone) {
+      const norm = normalizePhoneNumber(String(user.phone));
+      if (norm) validPhones.add(norm);
+    }
+  }
+
+  if (inputEmail.includes('@') && validEmails.has(inputEmail)) {
+    return true;
+  }
+
+  if (inputPhone.length >= 8 && validPhones.has(inputPhone)) {
+    return true;
+  }
+
+  return false;
+};
+
+const lookupOrder = async (req, res, next) => {
+  try {
+    const { orderIdentifier, contact } = req.body || {};
+
+    if (
+      !orderIdentifier ||
+      typeof orderIdentifier !== 'string' ||
+      !orderIdentifier.trim()
+    ) {
+      throw new BadRequestError('ID Pesanan atau Nomor Pesanan wajib diisi.');
+    }
+
+    if (!contact || typeof contact !== 'string' || !contact.trim()) {
+      throw new BadRequestError('Email atau Nomor Telepon wajib diisi.');
+    }
+
+    const cleanId = orderIdentifier.trim().replace(/^#/, '');
+
+    const order = await knex('order')
+      .where('id', cleanId)
+      .orWhere('orderNumber', cleanId)
+      .orWhere('trackingNumber', cleanId)
+      .first();
+
+    if (!order) {
+      throw new NotFoundError(
+        'Pesanan tidak ditemukan. Pastikan ID Pesanan atau Nomor Pesanan sudah benar.'
+      );
+    }
+
+    const isVerified = await verifyOrderContact(order, contact);
+    if (!isVerified) {
+      throw new NotFoundError(
+        'Email atau Nomor Telepon tidak sesuai dengan data pesanan tersebut.'
+      );
+    }
+
+    return sendSuccess(
+      res,
+      {
+        id: order.id,
+        orderNumber: order.orderNumber,
+        status: order.status,
+      },
+      'Pesanan berhasil ditemukan'
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
 const getOrderById = async (req, res, next) => {
   try {
     const { id } = req.params;
@@ -62,11 +178,18 @@ const getOrderById = async (req, res, next) => {
     }
 
     if (order.userId !== null) {
-      if (!req.user) {
-        throw new AuthenticationError('You must be logged in to view this order');
-      }
-      if (req.user.role === 'CUSTOMER' && order.userId !== req.user.id) {
-        throw new AuthorizationError(MESSAGES.FORBIDDEN);
+      const contactQuery = req.query?.contact;
+      const isVerifiedByContact = contactQuery
+        ? await verifyOrderContact(order, String(contactQuery))
+        : false;
+
+      if (!isVerifiedByContact) {
+        if (!req.user) {
+          throw new AuthenticationError('You must be logged in to view this order');
+        }
+        if (req.user.role === 'CUSTOMER' && order.userId !== req.user.id) {
+          throw new AuthorizationError(MESSAGES.FORBIDDEN);
+        }
       }
     }
 
@@ -110,6 +233,22 @@ const getOrderById = async (req, res, next) => {
     order.totalPaid = payments
       .filter((p) => p.status === 'COMPLETED')
       .reduce((sum, p) => sum + p.amount, 0);
+
+    // Attach Biteship tracking manifest
+    try {
+      const shippingService = require('../services/shippingService');
+      const courierCode = order.shippingCourier
+        ? order.shippingCourier.split('-')[0].trim().toLowerCase()
+        : 'jne';
+      order.biteshipTracking = await shippingService.getTracking({
+        biteshipOrderId: order.biteshipOrderId,
+        waybillId: order.trackingNumber,
+        courierCode,
+        order,
+      });
+    } catch (trackErr) {
+      console.warn('Failed to attach biteshipTracking:', trackErr.message);
+    }
 
     return sendSuccess(res, order, MESSAGES.ORDER_FOUND);
   } catch (error) {
@@ -593,7 +732,22 @@ const getOrderTracking = async (req, res, next) => {
         .orderBy('timestamp', 'desc');
     }
 
-    return sendSuccess(res, tracking, 'Tracking information retrieved');
+    const shippingService = require('../services/shippingService');
+    const courierCode = order.shippingCourier
+      ? order.shippingCourier.split('-')[0].trim().toLowerCase()
+      : 'jne';
+    const biteshipTracking = await shippingService.getTracking({
+      biteshipOrderId: order.biteshipOrderId,
+      waybillId: order.trackingNumber || tracking?.trackingNumber,
+      courierCode,
+      order,
+    });
+
+    return sendSuccess(
+      res,
+      { ...(tracking || {}), biteship: biteshipTracking },
+      'Tracking information retrieved'
+    );
   } catch (error) {
     next(error);
   }
@@ -910,9 +1064,9 @@ const getShippingRates = async (req, res, next) => {
       throw new BadRequestError('Kode pos tujuan wajib diisi');
     }
 
-    let totalWeight = weight ? Number(weight) : 0;
+    let totalWeight = 0;
 
-    if (totalWeight === 0 && items && Array.isArray(items) && items.length > 0) {
+    if (items && Array.isArray(items) && items.length > 0) {
       const productIds = items.map((i) => i.productId).filter(Boolean);
       const productNames = items.map((i) => i.productName).filter(Boolean);
 
@@ -948,32 +1102,32 @@ const getShippingRates = async (req, res, next) => {
 
       let totalQty = 0;
       for (const item of items) {
-        totalQty += item.quantity || 1;
+        const qty = Number(item.quantity) || 1;
+        totalQty += qty;
         const p = productsById.get(item.productId) || productsByName.get(item.productName);
         if (p) {
           let fallbackWeight = 250;
-          if (p.categoryName) {
-            const catName = p.categoryName.toLowerCase();
-            if (catName.includes('topi')) {
-              fallbackWeight = 100;
-            } else if (
-              catName.includes('tas') ||
-              catName.includes('spunbond') ||
-              catName.includes('tote') ||
-              catName.includes('goodie')
-            ) {
-              fallbackWeight = 150;
-            } else if (catName.includes('lanyard') || catName.includes('id card')) {
-              fallbackWeight = 50;
-            } else if (
-              catName.includes('jaket') ||
-              catName.includes('hoodie') ||
-              catName.includes('sweater')
-            ) {
-              fallbackWeight = 500;
-            }
+          const catAndName = `${p.categoryName || ''} ${p.productName || ''}`.toLowerCase();
+          if (catAndName.includes('topi')) {
+            fallbackWeight = 100;
+          } else if (
+            catAndName.includes('tas') ||
+            catAndName.includes('spunbond') ||
+            catAndName.includes('tote') ||
+            catAndName.includes('goodie')
+          ) {
+            fallbackWeight = 150;
+          } else if (catAndName.includes('lanyard') || catAndName.includes('id card')) {
+            fallbackWeight = 50;
+          } else if (
+            catAndName.includes('jaket') ||
+            catAndName.includes('jacket') ||
+            catAndName.includes('hoodie') ||
+            catAndName.includes('sweater')
+          ) {
+            fallbackWeight = 500;
           }
-          totalWeight += (p.weight_gram || fallbackWeight) * item.quantity;
+          totalWeight += (Number(p.weight_gram) || fallbackWeight) * qty;
         } else {
           // If productId not found (e.g., custom sablon manual), attempt to guess from productName string
           let fallbackWeight = 250;
@@ -991,18 +1145,21 @@ const getShippingRates = async (req, res, next) => {
               fallbackWeight = 50;
             else if (
               nameStr.includes('jaket') ||
+              nameStr.includes('jacket') ||
               nameStr.includes('hoodie') ||
               nameStr.includes('sweater')
             )
               fallbackWeight = 500;
           }
-          totalWeight += fallbackWeight * item.quantity;
+          totalWeight += fallbackWeight * qty;
         }
       }
 
       // Logika Buffer Dinamis (Sprint 1)
       const packagingBuffer = totalQty < 3 ? 50 : 250; // Polymailer 50g, Kardus 250g
       totalWeight += packagingBuffer;
+    } else if (weight) {
+      totalWeight = Number(weight);
     }
 
     // Fallback if no items and no weight provided
@@ -1218,8 +1375,10 @@ const completeOrder = async (req, res, next) => {
     const order = await orderService.findById(id);
     if (!order) throw new NotFoundError(MESSAGES.ORDER_NOT_FOUND);
 
-    if (req.user.role === 'CUSTOMER' && order.userId !== req.user.id) {
-      throw new AuthorizationError(MESSAGES.FORBIDDEN);
+    if (order.userId) {
+      if (!req.user || (req.user.role === 'CUSTOMER' && order.userId !== req.user.id)) {
+        throw new AuthorizationError(MESSAGES.FORBIDDEN);
+      }
     }
 
     const validStatuses = ['SHIPPED', 'DELIVERED', 'READY_FOR_DELIVERY'];
@@ -1230,7 +1389,7 @@ const completeOrder = async (req, res, next) => {
     const updatedOrder = await orderFulfillmentService.updateOrderStatus(
       id,
       'COMPLETED',
-      req.user.id,
+      req.user ? req.user.id : 'GUEST_USER',
       'Pelanggan telah menerima pesanan dan menyelesaikannya',
       req.body?.notes || 'Pesanan Diterima'
     );
@@ -1248,6 +1407,7 @@ const completeOrder = async (req, res, next) => {
 module.exports = {
   getAllOrders,
   getOrderById,
+  lookupOrder,
   createOrder,
   createGuestOrder,
   updateOrderStatus,

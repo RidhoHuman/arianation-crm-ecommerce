@@ -13,8 +13,6 @@ export async function register(payload) {
   return res.data;
 }
 
-
-
 export async function me() {
   const res = await api.get('/auth/me');
   return res.data;
@@ -22,7 +20,7 @@ export async function me() {
 
 export async function logout() {
   try {
-    await api.post('/auth/logout');
+    await api.post('/auth/logout', {}, { timeout: 3000 });
   } catch (e) {
     // ignore
   }

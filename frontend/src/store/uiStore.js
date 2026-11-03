@@ -38,6 +38,11 @@ const useUIStore = create(
         theme: state.theme, 
         isColorblindMode: state.isColorblindMode 
       }),
+      onRehydrateStorage: () => (state) => {
+        if (state?.language) {
+          i18n.changeLanguage(state.language);
+        }
+      },
     }
   )
 );

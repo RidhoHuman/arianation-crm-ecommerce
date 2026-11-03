@@ -194,6 +194,186 @@ const shippingService = {
       throw new Error(error.response?.data?.error || 'Gagal memesan kurir pengiriman');
     }
   },
+
+  /**
+   * Get live tracking manifest from Biteship API (with simulation fallback)
+   * @param {Object} params - { biteshipOrderId, waybillId, courierCode, order }
+   */
+  async getTracking({ biteshipOrderId, waybillId, courierCode, order }) {
+    // 1. Try Biteship API if we have a real Biteship Order ID or Waybill ID
+    const isSimulatedId =
+      (biteshipOrderId && biteshipOrderId.startsWith('biteship_dummy_order_')) ||
+      (waybillId && waybillId.includes('SIMULASI'));
+
+    if (!isSimulatedId && (biteshipOrderId || (waybillId && courierCode))) {
+      try {
+        if (biteshipOrderId) {
+          const response = await biteshipApi.get(`/orders/${biteshipOrderId}`);
+          if (response.data && response.data.courier) {
+            return {
+              success: true,
+              source: 'biteship',
+              courier: {
+                company: response.data.courier.company || courierCode,
+                name: response.data.courier.name || order?.shippingCourier || 'Kurir',
+                waybill_id: response.data.courier.waybill_id || waybillId,
+                tracking_id: response.data.courier.tracking_id,
+                link:
+                  response.data.courier.link ||
+                  (response.data.courier.tracking_id
+                    ? `https://track.biteship.com/${response.data.courier.tracking_id}`
+                    : 'https://biteship.com/id/cek-resi'),
+              },
+              status: response.data.status || 'allocated',
+              history: response.data.courier.history || [],
+            };
+          }
+        } else if (waybillId && courierCode) {
+          const response = await biteshipApi.get(
+            `/trackings/${waybillId}/couriers/${courierCode}`
+          );
+          if (response.data && response.data.success) {
+            return {
+              success: true,
+              source: 'biteship',
+              courier: response.data.courier || {
+                company: courierCode,
+                waybill_id: waybillId,
+              },
+              status: response.data.status || 'on_going',
+              history: response.data.history || [],
+            };
+          }
+        }
+      } catch (err) {
+        console.warn(
+          '[Shipping Service] Biteship tracking lookup fallback triggered:',
+          err.response?.data?.error || err.message
+        );
+      }
+    }
+
+    // 2. Build realistic Biteship-formatted tracking response from Order & DB history
+    const createdAt = order?.createdAt ? new Date(order.createdAt) : new Date();
+    const updatedAt = order?.updatedAt ? new Date(order.updatedAt) : new Date();
+    const courierDisplay = order?.shippingCourier || 'JNE - Reguler';
+    const courierComp = (courierCode || courierDisplay.split('-')[0] || 'jne').trim().toLowerCase();
+
+    const history = [];
+    const status = order?.status || 'PENDING';
+
+    // Step 1: Order Placed
+    history.push({
+      note: `Pesanan dibuat dan terdaftar pada sistem ekspedisi (${courierDisplay}).`,
+      service_type: courierDisplay,
+      status: 'confirmed',
+      updated_at: createdAt.toISOString(),
+    });
+
+    if (
+      [
+        'CONFIRMED',
+        'PAID_WAITING_APPROVAL',
+        'PROCESSING',
+        'IN_PRODUCTION',
+        'WAITING_FINAL_PAYMENT',
+        'READY_TO_SHIP',
+        'READY_FOR_DELIVERY',
+        'SHIPPED',
+        'DELIVERED',
+        'COMPLETED',
+      ].includes(status)
+    ) {
+      const prepTime = new Date(createdAt.getTime() + 5 * 60 * 1000);
+      history.push({
+        note: 'Pembayaran terverifikasi. Penjual sedang menyiapkan dan mengemas paket di Gudang Arianation (Malang).',
+        service_type: courierDisplay,
+        status: 'allocated',
+        updated_at: (prepTime > updatedAt ? updatedAt : prepTime).toISOString(),
+      });
+    }
+
+    if (['READY_TO_SHIP', 'READY_FOR_DELIVERY', 'SHIPPED', 'DELIVERED', 'COMPLETED'].includes(status)) {
+      const readyTime = new Date(createdAt.getTime() + 30 * 60 * 1000);
+      history.push({
+        note: `Paket telah selesai dikemas dan siap diserahkan ke kurir ${courierDisplay}.`,
+        service_type: courierDisplay,
+        status: 'picking_up',
+        updated_at: (readyTime > updatedAt ? updatedAt : readyTime).toISOString(),
+      });
+    }
+
+    if (['SHIPPED', 'DELIVERED', 'COMPLETED'].includes(status)) {
+      const shipTime = new Date(Math.max(createdAt.getTime() + 60 * 60 * 1000, updatedAt.getTime() - 3600000));
+      history.push({
+        note: `Paket telah di-pickup oleh kurir ${courierDisplay} [Malang] dengan No. Resi ${waybillId || order?.trackingNumber || '-'}.`,
+        service_type: courierDisplay,
+        status: 'picked',
+        updated_at: shipTime.toISOString(),
+      });
+      history.push({
+        note: `Paket sedang dalam perjalanan menuju kota tujuan (${order?.deliveryAddress?.city || 'Tujuan'}).`,
+        service_type: courierDisplay,
+        status: 'dropping_off',
+        updated_at: updatedAt.toISOString(),
+      });
+    }
+
+    if (['DELIVERED', 'COMPLETED'].includes(status)) {
+      history.push({
+        note: `Paket telah diterima oleh ${order?.deliveryAddress?.fullName || 'Penerima'} di alamat tujuan.`,
+        service_type: courierDisplay,
+        status: 'delivered',
+        updated_at: updatedAt.toISOString(),
+      });
+    }
+
+    if (status === 'CANCELLED' || status === 'ABANDONED') {
+      history.push({
+        note: 'Pengiriman dibatalkan karena pesanan dibatalkan.',
+        service_type: courierDisplay,
+        status: 'cancelled',
+        updated_at: updatedAt.toISOString(),
+      });
+    }
+
+    // Reverse so newest manifest event is on top (standard Biteship tracking UI)
+    history.reverse();
+
+    let biteshipStatus = 'confirmed';
+    if (['PROCESSING', 'IN_PRODUCTION'].includes(status)) biteshipStatus = 'allocated';
+    else if (['READY_TO_SHIP', 'READY_FOR_DELIVERY'].includes(status)) biteshipStatus = 'picking_up';
+    else if (status === 'SHIPPED') biteshipStatus = 'dropping_off';
+    else if (['DELIVERED', 'COMPLETED'].includes(status)) biteshipStatus = 'delivered';
+    else if (['CANCELLED', 'ABANDONED'].includes(status)) biteshipStatus = 'cancelled';
+
+    return {
+      success: true,
+      source: 'biteship_simulation',
+      courier: {
+        company: courierComp,
+        name: courierDisplay,
+        waybill_id: waybillId || order?.trackingNumber || null,
+        tracking_id: biteshipOrderId || null,
+        link:
+          biteshipOrderId && !biteshipOrderId.startsWith('biteship_dummy_order_')
+            ? `https://track.biteship.com/${biteshipOrderId}`
+            : 'https://biteship.com/id/cek-resi',
+      },
+      origin: {
+        contact_name: process.env.STORE_NAME || 'Arianation Official Store',
+        address: process.env.STORE_ADDRESS || 'Gudang Arianation, Malang, Jawa Timur',
+      },
+      destination: {
+        contact_name: order?.deliveryAddress?.fullName || 'Customer',
+        address: order?.deliveryAddress
+          ? `${order.deliveryAddress.addressLine1 || order.deliveryAddress.address || ''}, ${order.deliveryAddress.city || ''}`
+          : '-',
+      },
+      status: biteshipStatus,
+      history,
+    };
+  },
 };
 
 module.exports = shippingService;

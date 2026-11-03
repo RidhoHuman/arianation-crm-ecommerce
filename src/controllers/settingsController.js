@@ -33,6 +33,14 @@ const getSettings = async (req, res, next) => {
     if (!settingsObj.max_points_discount_percentage) {
       settingsObj.max_points_discount_percentage = '50';
     }
+    if (!settingsObj.shipping_returns_info_id) {
+      settingsObj.shipping_returns_info_id =
+        'Pengiriman: Pengiriman ke seluruh Indonesia melalui kurir rekanan resmi (JNE, J&T, SiCepat, IDexpress, dll.) yang dihitung otomatis berdasarkan berat produk saat checkout, atau tersedia opsi Ambil di Toko (Malang) gratis ongkir.\n\nPengembalian (Retur & Refund): Pengajuan retur atau pengembalian dana diterima maksimal 3x24 jam (hingga 7 hari) setelah pesanan diterima jika terdapat cacat produksi atau kesalahan pengiriman ukuran/produk (wajib menyertakan video unboxing & produk belum dipakai/dicuci).';
+    }
+    if (!settingsObj.shipping_returns_info_en) {
+      settingsObj.shipping_returns_info_en =
+        'Shipping: Nationwide delivery across Indonesia via official partner couriers (JNE, J&T, SiCepat, IDexpress, etc.) calculated automatically based on product weight at checkout, or free In-Store Pickup (Malang).\n\nReturns & Refunds: Return or refund requests are accepted within 3x24 hours (up to 7 days) after delivery if there is a manufacturing defect or wrong item/size shipped (unboxing video required, item must be unworn with tags attached).';
+    }
 
     sendSuccess(res, settingsObj, 'Berhasil mengambil pengaturan toko');
   } catch (error) {

@@ -24,16 +24,23 @@ const useAuthStore = create((set, get) => ({
   
   // Hydrate dari localStorage
   hydrate() {
-    console.log('💧 authStore.hydrate() - read dari localStorage');
     try {
       const userStr = localStorage.getItem('user');
       const token = localStorage.getItem('token');
       const user = userStr ? JSON.parse(userStr) : null;
-      
-      console.log('  User:', user?.email, 'Token ada:', !!token);
-      set({ user, token, isAuthenticated: !!token });
-      console.log('  ✓ Hydrate complete');
-      return { user, token, isAuthenticated: !!token };
+      const isAuthenticated = !!token;
+
+      const currentState = get();
+      // Cegah re-render berulang jika data user & token sama
+      if (
+        currentState.token !== token ||
+        currentState.isAuthenticated !== isAuthenticated ||
+        currentState.user?.id !== user?.id ||
+        currentState.user?.role !== user?.role
+      ) {
+        set({ user, token, isAuthenticated });
+      }
+      return { user, token, isAuthenticated };
     } catch (e) {
       console.error('  ❌ Hydrate error:', e);
       return { user: null, token: null, isAuthenticated: false };

@@ -6,6 +6,7 @@ const router = express.Router();
 const {
   getAllOrders,
   getOrderById,
+  lookupOrder,
   createOrder,
   createGuestOrder,
   updateOrderStatus,
@@ -125,6 +126,7 @@ const guestCheckoutLimiter = rateLimit({
 });
 
 router.post('/guest', guestCheckoutLimiter, createGuestOrder);
+router.post('/lookup', generalLimiter, lookupOrder);
 router.post('/shipping-rates', optionalAuth, getShippingRates);
 
 // Routes that can be accessed by both guests (via order ID) and authenticated users

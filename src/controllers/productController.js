@@ -148,6 +148,7 @@ const getAllProducts = async (req, res, next) => {
           'product.isSale',
           'product.salePrice',
           'product.imageUrls',
+          'product.sizeChartImage',
           'product.trackStock',
           'product.createdAt',
           'product.updatedAt',

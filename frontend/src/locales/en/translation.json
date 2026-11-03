@@ -235,7 +235,16 @@
     "WAITING_FINAL_PAYMENT": "Waiting Final Payment",
     "READY_TO_SHIP": "Ready to Ship",
     "IN_PRODUCTION": "In Production",
-    "PAID_WAITING_APPROVAL": "Waiting Approval"
+    "PAID_WAITING_APPROVAL": "Waiting Approval",
+    "DELIVERED": "Delivered",
+    "CONFIRMED": "Confirmed",
+    "READY_FOR_DELIVERY": "Ready for Pickup / Delivery",
+    "ABANDONED": "Expired",
+    "FAILED": "Failed",
+    "ON_HOLD": "On Hold",
+    "REFUND_REQUESTED": "Refund Requested",
+    "REFUNDED": "Refunded",
+    "RETURNED": "Returned"
   },
   "orderTracking": {
     "title": "Track Order",
@@ -263,6 +272,10 @@
     "unpaid": "UNPAID",
     "trackingNumber": "Tracking Number",
     "orderItems": "Order Items",
+    "subtotal": "Product Subtotal",
+    "tierDiscount": "Member Tier Discount",
+    "voucherDiscount": "Voucher Discount",
+    "pointsDiscount": "Aria Points Discount",
     "total": "Total",
     "returnStore": "Return to Store",
     "paymentPendingXendit": "Your order is pending payment via Xendit. Please continue your payment by clicking the button below.",
