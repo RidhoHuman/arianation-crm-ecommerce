@@ -259,7 +259,10 @@ export default function Layout() {
                 <Link to={user.role === 'ADMIN' || user.role === 'OWNER' ? "/admin" : "/account"} className={`hidden md:inline-block transition-colors ${isTransparent ? 'text-white hover:text-gray-300' : 'text-aria-charcoal dark:text-gray-300 hover:text-aria-maroon dark:hover:text-white'}`}>
                   {user.role === 'OWNER' ? 'Owner' : user.role === 'ADMIN' ? 'Admin' : t('account')}
                 </Link>
-                <button className={`uppercase transition-colors py-6 px-1 ${isTransparent ? 'text-white hover:text-gray-300' : 'text-aria-charcoal dark:text-white hover:text-aria-maroon dark:hover:text-gray-300'}`}>
+                <button
+                  onClick={handleLogout}
+                  className={`hidden md:inline-block uppercase transition-colors ${isTransparent ? 'text-white hover:text-red-300' : 'text-gray-500 hover:text-aria-maroon dark:hover:text-red-400'}`}
+                >
                   {t('logout')}
                 </button>
               </div>

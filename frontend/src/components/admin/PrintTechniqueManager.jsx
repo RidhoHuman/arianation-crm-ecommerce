@@ -39,18 +39,41 @@ export default function PrintTechniqueManager() {
 
   const handleOpenModal = (tech = null) => {
     if (tech) {
+      let safeMatrix = {};
+      if (tech.priceMatrix) {
+        if (typeof tech.priceMatrix === 'string') {
+          try {
+            safeMatrix = JSON.parse(tech.priceMatrix) || {};
+          } catch (e) {
+            safeMatrix = {};
+          }
+        } else if (typeof tech.priceMatrix === 'object' && !Array.isArray(tech.priceMatrix)) {
+          safeMatrix = tech.priceMatrix;
+        }
+      }
+      let safeAllowed = [];
+      if (Array.isArray(tech.allowedCategories)) {
+        safeAllowed = tech.allowedCategories;
+      } else if (typeof tech.allowedCategories === 'string') {
+        try {
+          safeAllowed = JSON.parse(tech.allowedCategories) || [];
+        } catch (e) {
+          safeAllowed = [];
+        }
+      }
+
       setEditingId(tech.id);
       setFormData({
         name: tech.name || '',
         description: tech.description || '',
-        allowedCategories: tech.allowedCategories || [],
-        minOrder: tech.minOrder || 1,
+        allowedCategories: safeAllowed,
+        minOrder: parseInt(tech.minOrder, 10) || 1,
         pricingType: tech.pricingType || 'fixed',
-        basePrice: tech.basePrice || 0,
-        priceMatrix: tech.priceMatrix || {},
-        maxColors: tech.maxColors || '',
+        basePrice: parseFloat(tech.basePrice) || 0,
+        priceMatrix: safeMatrix,
+        maxColors: tech.maxColors ?? '',
         imageUrl: tech.imageUrl || '',
-        isActive: tech.isActive !== undefined ? tech.isActive : true
+        isActive: tech.isActive !== undefined ? Boolean(tech.isActive) : true
       });
     } else {
       setEditingId(null);
@@ -89,11 +112,17 @@ export default function PrintTechniqueManager() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!formData.allowedCategories || formData.allowedCategories.length === 0) {
+      toast.warning('Pilih minimal 1 kategori barang yang kompatibel');
+      return;
+    }
     setIsSubmitting(true);
     try {
       const dataToSubmit = {
         ...formData,
-        maxColors: formData.maxColors === '' ? null : parseInt(formData.maxColors)
+        minOrder: parseInt(formData.minOrder, 10) || 1,
+        basePrice: parseFloat(formData.basePrice) || 0,
+        maxColors: formData.maxColors === '' ? null : parseInt(formData.maxColors, 10)
       };
 
       if (editingId) {
@@ -179,8 +208,15 @@ export default function PrintTechniqueManager() {
                     <td className="p-4 text-sm text-gray-600">{getCategoryNames(tech.allowedCategories)}</td>
                     <td className="p-4 text-sm text-gray-600">{tech.minOrder} pcs</td>
                     <td className="p-4 text-sm text-gray-600">
-                      <div className="capitalize">{tech.pricingType.replace('_', ' ')}</div>
-                      <div className="font-semibold text-gray-900">Rp {tech.basePrice.toLocaleString('id-ID')}</div>
+                      <div className="capitalize">{(tech.pricingType || 'fixed').replace('_', ' ')}</div>
+                      <div className="font-semibold text-gray-900">Rp {Number(tech.basePrice || 0).toLocaleString('id-ID')}</div>
+                      {tech.pricingType === 'area_based' && (
+                        <div className="text-[11px] text-gray-400">
+                          {tech.priceMatrix && Object.keys(tech.priceMatrix).length > 0
+                            ? `${Object.keys(tech.priceMatrix).length} ukuran diatur`
+                            : 'Pakai harga dasar'}
+                        </div>
+                      )}
                     </td>
                     <td className="p-4 text-sm text-gray-600">{tech.maxColors || 'Tak Terbatas'}</td>
                     <td className="p-4">
@@ -246,7 +282,7 @@ export default function PrintTechniqueManager() {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Minimum Order (MOQ) *</label>
-                  <input type="number" min="1" value={formData.minOrder} onChange={e => setFormData({...formData, minOrder: parseInt(e.target.value)})} required className="w-full px-4 py-2 border rounded-lg focus:ring-black focus:border-black" />
+                  <input type="number" min="1" value={formData.minOrder} onChange={e => setFormData({...formData, minOrder: Math.max(1, parseInt(e.target.value, 10) || 1)})} required className="w-full px-4 py-2 border rounded-lg focus:ring-black focus:border-black" />
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Maksimal Warna</label>

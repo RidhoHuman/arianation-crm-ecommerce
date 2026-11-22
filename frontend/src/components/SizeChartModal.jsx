@@ -13,7 +13,7 @@ export default function SizeChartModal({ isOpen, onClose, imageUrl }) {
             <FiX className="w-5 h-5" />
           </button>
         </div>
-        
+
         <div className="p-4 overflow-y-auto bg-gray-50 flex justify-center">
           {imageUrl ? (
             <img src={imageUrl} alt="Size Chart" className="w-full h-auto object-contain rounded-lg" />

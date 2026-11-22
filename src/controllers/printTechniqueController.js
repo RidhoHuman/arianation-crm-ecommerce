@@ -71,25 +71,35 @@ const printTechniqueController = {
 
       const id = 'tech_' + crypto.randomUUID().replace(/-/g, '').substring(0, 10);
 
+      const parsedAllowedCategories = Array.isArray(allowedCategories) ? allowedCategories : [];
+      const parsedPriceMatrix =
+        priceMatrix && typeof priceMatrix === 'object' && !Array.isArray(priceMatrix)
+          ? priceMatrix
+          : {};
+
       const newTechnique = {
         id,
-        name,
+        name: String(name).trim(),
         description: description || null,
-        allowedCategories: allowedCategories ? JSON.stringify(allowedCategories) : '[]',
-        minOrder: minOrder || 1,
+        allowedCategories: JSON.stringify(parsedAllowedCategories),
+        minOrder: parseInt(minOrder, 10) || 1,
         pricingType: pricingType || 'fixed',
-        basePrice: basePrice || 0,
-        priceMatrix: priceMatrix ? JSON.stringify(priceMatrix) : null,
-        maxColors: maxColors || null,
+        basePrice: parseFloat(basePrice) || 0,
+        priceMatrix: Object.keys(parsedPriceMatrix).length > 0 ? JSON.stringify(parsedPriceMatrix) : null,
+        maxColors: maxColors ? parseInt(maxColors, 10) : null,
         imageUrl: imageUrl || null,
-        isActive: isActive !== undefined ? isActive : true,
+        isActive: isActive !== undefined ? Boolean(isActive) : true,
       };
 
       await knex('print_techniques').insert(newTechnique);
 
       res.status(201).json({
         message: 'Teknik sablon berhasil ditambahkan',
-        technique: { ...newTechnique, allowedCategories: allowedCategories || [] },
+        technique: {
+          ...newTechnique,
+          allowedCategories: parsedAllowedCategories,
+          priceMatrix: parsedPriceMatrix,
+        },
       });
     } catch (error) {
       console.error('Error creating print technique:', error);
@@ -119,23 +129,37 @@ const printTechniqueController = {
         return res.status(404).json({ message: 'Teknik sablon tidak ditemukan' });
       }
 
+      const parsedAllowedCategories = Array.isArray(allowedCategories) ? allowedCategories : [];
+      const parsedPriceMatrix =
+        priceMatrix && typeof priceMatrix === 'object' && !Array.isArray(priceMatrix)
+          ? priceMatrix
+          : {};
+
       const updatedData = {
-        name,
-        description,
-        allowedCategories: allowedCategories ? JSON.stringify(allowedCategories) : '[]',
-        minOrder: minOrder || 1,
+        name: String(name).trim(),
+        description: description || null,
+        allowedCategories: JSON.stringify(parsedAllowedCategories),
+        minOrder: parseInt(minOrder, 10) || 1,
         pricingType: pricingType || 'fixed',
-        basePrice: basePrice || 0,
-        priceMatrix: priceMatrix ? JSON.stringify(priceMatrix) : null,
-        maxColors: maxColors || null,
-        imageUrl,
-        isActive,
+        basePrice: parseFloat(basePrice) || 0,
+        priceMatrix: Object.keys(parsedPriceMatrix).length > 0 ? JSON.stringify(parsedPriceMatrix) : null,
+        maxColors: maxColors ? parseInt(maxColors, 10) : null,
+        imageUrl: imageUrl || null,
+        isActive: isActive !== undefined ? Boolean(isActive) : true,
         updatedAt: knex.fn.now(),
       };
 
       await knex('print_techniques').where({ id }).update(updatedData);
 
-      res.status(200).json({ message: 'Teknik sablon berhasil diperbarui' });
+      res.status(200).json({
+        message: 'Teknik sablon berhasil diperbarui',
+        technique: {
+          id,
+          ...updatedData,
+          allowedCategories: parsedAllowedCategories,
+          priceMatrix: parsedPriceMatrix,
+        },
+      });
     } catch (error) {
       console.error('Error updating print technique:', error);
       res.status(500).json({ message: 'Gagal memperbarui teknik sablon' });
