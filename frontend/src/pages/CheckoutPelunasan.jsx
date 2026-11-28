@@ -7,6 +7,7 @@ import api from '../services/api';
 import { toast } from 'react-toastify';
 import SEOHead from '../components/SEOHead';
 import Breadcrumb from '../components/Breadcrumb';
+import { FiZoomIn, FiX, FiExternalLink } from 'react-icons/fi';
 
 export default function CheckoutPelunasan() {
   const { id } = useParams();
@@ -16,6 +17,7 @@ export default function CheckoutPelunasan() {
   
   const [order, setOrder] = useState(null);
   const [orderError, setOrderError] = useState(null);
+  const [zoomImage, setZoomImage] = useState(null);
 
   useEffect(() => {
     const fetchOrderDetails = async () => {
@@ -122,9 +124,27 @@ export default function CheckoutPelunasan() {
                     {order.designRequests.map((design, index) => (
                       <div key={design.id} className="border-b border-gray-200 dark:border-gray-800 pb-4 mb-4 last:border-0 last:pb-0 last:mb-0">
                         <div className="flex gap-4">
-                          <div className="w-20 h-20 bg-gray-100 dark:bg-gray-800 rounded-lg overflow-hidden flex-shrink-0">
+                          <div className="w-20 h-20 bg-gray-100 dark:bg-gray-800 rounded-lg overflow-hidden flex-shrink-0 relative group">
                             {design.mockupPreviewUrl || design.designFileUrl ? (
-                              <img src={design.mockupPreviewUrl || design.designFileUrl} alt={design.designTitle} className="w-full h-full object-cover" />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setZoomImage({
+                                    url: design.mockupPreviewUrl || design.designFileUrl,
+                                    title: design.designTitle || `Mockup Final #${index + 1}`,
+                                  })
+                                }
+                                className="w-full h-full block relative cursor-zoom-in focus:outline-none"
+                                title="Klik untuk perbesar mockup"
+                              >
+                                <img src={design.mockupPreviewUrl || design.designFileUrl} alt={design.designTitle} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                                <span className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-center justify-center text-white opacity-0 group-hover:opacity-100">
+                                  <FiZoomIn className="text-lg" />
+                                </span>
+                                <span className="absolute bottom-1 right-1 bg-black/65 text-white p-0.5 rounded shadow-sm pointer-events-none group-hover:opacity-0 transition-opacity">
+                                  <FiZoomIn className="text-[10px]" />
+                                </span>
+                              </button>
                             ) : (
                               <div className="w-full h-full flex items-center justify-center text-[10px] text-gray-400">No Img</div>
                             )}
@@ -157,6 +177,51 @@ export default function CheckoutPelunasan() {
           </div>
         </motion.div>
       </div>
+
+      {/* Lightbox Modal Zoom Mockup Final */}
+      {zoomImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 md:p-8"
+          onClick={() => setZoomImage(null)}
+        >
+          <div
+            className="relative max-w-4xl w-full bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-2xl border border-gray-200 dark:border-gray-800 flex flex-col max-h-[92vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-200 dark:border-gray-800">
+              <div className="min-w-0 pr-4">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-gray-400">Pratinjau Mockup Final</p>
+                <h4 className="font-bold text-sm md:text-base text-gray-900 dark:text-white truncate">{zoomImage.title}</h4>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={zoomImage.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700 flex items-center gap-1.5 transition-colors"
+                >
+                  Tab Baru <FiExternalLink className="text-xs" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setZoomImage(null)}
+                  className="p-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                  aria-label="Tutup pratinjau"
+                >
+                  <FiX className="text-lg" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 md:p-6 bg-gray-50 dark:bg-black/60 flex items-center justify-center overflow-auto">
+              <img
+                src={zoomImage.url}
+                alt={zoomImage.title}
+                className="max-h-[75vh] w-auto object-contain rounded-lg shadow-md"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

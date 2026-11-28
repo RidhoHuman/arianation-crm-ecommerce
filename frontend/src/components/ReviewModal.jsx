@@ -10,8 +10,8 @@ export default function ReviewModal({ isOpen, onClose, orderItem, orderId, onSuc
   const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [pointsSettings, setPointsSettings] = useState({ text: 100, image: 500 });
-  const { user, setUser } = useAuthStore();
+  const [pointsSettings, setPointsSettings] = useState({ text: 5, image: 100 });
+  const { user, token, setAuth } = useAuthStore();
 
   useEffect(() => {
     if (isOpen) {
@@ -66,13 +66,13 @@ export default function ReviewModal({ isOpen, onClose, orderItem, orderId, onSuc
       // 1. Upload image if exists
       if (imageFile) {
         const formData = new FormData();
-        formData.append('file', imageFile);
+        formData.append('image', imageFile);
 
         // We use the existing upload endpoint
         const uploadRes = await api.post('/uploads', formData, {
           headers: { 'Content-Type': 'multipart/form-data' }
         });
-        imageUrl = uploadRes.data.url;
+        imageUrl = uploadRes.data?.url || uploadRes.data?.data?.url || null;
       }
 
       // 2. Submit review
@@ -88,10 +88,15 @@ export default function ReviewModal({ isOpen, onClose, orderItem, orderId, onSuc
       if (res.data.success) {
         toast.success(res.data.message);
 
-        // Update user points in store
-        if (user && res.data.data.newTotalPoints) {
-          setUser({ ...user, rewardPoints: res.data.data.newTotalPoints });
+        // Update user points in store safely
+        if (user && token && res.data.data?.newTotalPoints !== undefined) {
+          setAuth({ ...user, rewardPoints: res.data.data.newTotalPoints }, token);
         }
+
+        setRating(5);
+        setComment('');
+        setImageFile(null);
+        setImagePreview(null);
 
         onSuccess(orderItem.productId);
         onClose();

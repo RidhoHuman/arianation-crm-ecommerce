@@ -1,5 +1,5 @@
 const knex = require('../config/knex');
-const { BadRequestError, NotFoundError, ForbiddenError } = require('../middleware/errorHandler');
+const { BadRequestError, NotFoundError, AuthorizationError } = require('../utils/errors');
 
 // Kustomer: Membuat ulasan
 const createReview = async (req, res, next) => {
@@ -19,35 +19,40 @@ const createReview = async (req, res, next) => {
     const order = await knex('order').where('id', orderId).andWhere('userId', userId).first();
 
     if (!order) {
-      throw new ForbiddenError('Anda tidak memiliki akses ke pesanan ini');
+      throw new AuthorizationError('Anda tidak memiliki akses ke pesanan ini');
     }
 
-    // Pastikan order status adalah DELIVERED (Selesai)
-    if (order.status !== 'DELIVERED') {
+    // Ulasan diperbolehkan saat barang sudah sampai (DELIVERED) maupun setelah selesai (COMPLETED)
+    if (!['DELIVERED', 'COMPLETED'].includes(order.status)) {
       throw new BadRequestError(
-        'Ulasan hanya bisa diberikan untuk pesanan yang sudah selesai (DELIVERED)'
+        'Ulasan hanya bisa diberikan untuk pesanan yang sudah diterima (DELIVERED) atau selesai (COMPLETED)'
       );
     }
 
-    // Pastikan produk ada di dalam order
+    // Pastikan produk ada di dalam order (dukung Retail maupun Custom Sablon)
     let isItemValid = false;
 
     if (itemType === 'CUSTOM_SABLON') {
-      // Fast path: langsung validasi ke tabel designRequest
       const sablonReq = await knex('designRequest')
         .where('orderId', orderId)
-        .andWhere('id', productId) // ID unik dari designRequest
+        .andWhere('id', productId)
         .first();
-
       if (sablonReq) isItemValid = true;
     } else {
-      // Default: validasi ke tabel orderItem (retail)
       const orderItem = await knex('orderItem')
         .where('orderId', orderId)
         .andWhere('productId', productId)
         .first();
-
-      if (orderItem) isItemValid = true;
+      if (orderItem) {
+        isItemValid = true;
+      } else {
+        // Fallback: cek juga di designRequest jika itemType tidak terkirim
+        const sablonReq = await knex('designRequest')
+          .where('orderId', orderId)
+          .andWhere('id', productId)
+          .first();
+        if (sablonReq) isItemValid = true;
+      }
     }
 
     if (!isItemValid) {
@@ -150,19 +155,83 @@ const getProductReviews = async (req, res, next) => {
   }
 };
 
-// Admin: Mendapatkan semua ulasan (dengan filter opsional)
+// Publik: Melihat semua ulasan Custom Sablon untuk ditampilkan di halaman beranda Custom Sablon
+const getSablonReviews = async (req, res, next) => {
+  try {
+    const rows = await knex('product_review')
+      .join('designRequest', 'product_review.productId', '=', 'designRequest.id')
+      .join('user', 'product_review.userId', '=', 'user.id')
+      .leftJoin('product as sablonProd', 'designRequest.productTypeForSablon', '=', 'sablonProd.id')
+      .select(
+        'product_review.*',
+        'user.fullName as userName',
+        'designRequest.designTitle',
+        'designRequest.printTechnique',
+        'designRequest.quantity',
+        'designRequest.colorPreferences',
+        'sablonProd.productName as baseProductName',
+        'designRequest.productTypeForSablon'
+      )
+      .orderBy('product_review.created_at', 'desc');
+
+    const reviews = rows.map((r) => ({
+      ...r,
+      productName: r.baseProductName || r.productTypeForSablon || 'Custom Sablon',
+    }));
+
+    const totalReviews = reviews.length;
+    const avgRating =
+      totalReviews > 0
+        ? (reviews.reduce((acc, curr) => acc + Number(curr.rating || 0), 0) / totalReviews).toFixed(1)
+        : 0;
+
+    res.status(200).json({
+      success: true,
+      data: {
+        reviews,
+        stats: {
+          totalReviews,
+          avgRating: Number(avgRating),
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Admin: Mendapatkan semua ulasan (Retail & Custom Sablon)
 const getAllReviewsAdmin = async (req, res, next) => {
   try {
-    const reviews = await knex('product_review')
-      .join('user', 'product_review.userId', '=', 'user.id')
-      .join('product', 'product_review.productId', '=', 'product.id')
+    const rows = await knex('product_review')
+      .leftJoin('user', 'product_review.userId', '=', 'user.id')
+      .leftJoin('product', 'product_review.productId', '=', 'product.id')
+      .leftJoin('designRequest', 'product_review.productId', '=', 'designRequest.id')
+      .leftJoin('product as sablonProd', 'designRequest.productTypeForSablon', '=', 'sablonProd.id')
       .select(
         'product_review.*',
         'user.fullName as userName',
         'user.email as userEmail',
-        'product.productName'
+        'product.productName as retailProductName',
+        'designRequest.designTitle as sablonDesignTitle',
+        'sablonProd.productName as sablonBaseProductName',
+        'designRequest.productTypeForSablon as sablonProductId'
       )
       .orderBy('product_review.created_at', 'desc');
+
+    const reviews = rows.map((r) => {
+      const isCustomSablon = !r.retailProductName && Boolean(r.sablonDesignTitle);
+      const displayProductName = isCustomSablon
+        ? `Custom Sablon - ${r.sablonDesignTitle}${r.sablonBaseProductName ? ` (${r.sablonBaseProductName})` : ''}`
+        : r.retailProductName || 'Produk Arianation';
+
+      return {
+        ...r,
+        productName: displayProductName,
+        reviewType: isCustomSablon ? 'CUSTOM_SABLON' : 'RETAIL',
+        createdAt: r.created_at,
+      };
+    });
 
     res.status(200).json({
       success: true,
@@ -173,7 +242,7 @@ const getAllReviewsAdmin = async (req, res, next) => {
   }
 };
 
-// Admin: Menghapus ulasan (Spam / Kata-kata kotor)
+// Admin: Menghapus ulasan (Spam / Kata-kata kotor) + Auto-Clawback poin hadiah
 const deleteReviewAdmin = async (req, res, next) => {
   try {
     const { id } = req.params;
@@ -183,11 +252,53 @@ const deleteReviewAdmin = async (req, res, next) => {
       throw new NotFoundError('Ulasan tidak ditemukan');
     }
 
-    await knex('product_review').where({ id }).del();
+    const pointsToClawback = Number(review.pointsAwarded || 0);
+    const now = new Date();
+
+    await knex.transaction(async (trx) => {
+      await trx('product_review').where({ id }).del();
+
+      if (pointsToClawback > 0 && review.userId) {
+        const user = await trx('user').where({ id: review.userId }).first();
+        if (user) {
+          const newPoints = Math.max(0, Number(user.rewardPoints || 0) - pointsToClawback);
+          await trx('user').where({ id: review.userId }).update({
+            rewardPoints: newPoints,
+            updatedAt: now,
+          });
+
+          await trx('pointHistory').insert({
+            id: require('cuid')(),
+            userId: review.userId,
+            points: pointsToClawback,
+            type: 'SPENT',
+            description: 'Penarikan poin otomatis (ulasan dihapus Admin karena spam/pelanggaran)',
+            createdAt: now,
+          });
+        }
+      }
+    });
+
+    // Catat ke Audit Log
+    await knex('auditLog')
+      .insert({
+        id: require('cuid')(),
+        userId: req.user?.id || null,
+        action: `REVIEW_DELETED_CLAWBACK_${pointsToClawback}_PTS`,
+        ipAddress: req.ip,
+        userAgent: req.get('User-Agent'),
+        createdAt: now,
+        updatedAt: now,
+      })
+      .catch(() => {});
 
     res.status(200).json({
       success: true,
-      message: 'Ulasan berhasil dihapus',
+      message:
+        pointsToClawback > 0
+          ? `Ulasan berhasil dihapus & ${pointsToClawback} poin hadiah telah ditarik kembali dari akun pelanggan.`
+          : 'Ulasan berhasil dihapus',
+      data: { pointsClawedBack: pointsToClawback },
     });
   } catch (error) {
     next(error);
@@ -197,6 +308,7 @@ const deleteReviewAdmin = async (req, res, next) => {
 module.exports = {
   createReview,
   getProductReviews,
+  getSablonReviews,
   getAllReviewsAdmin,
   deleteReviewAdmin,
 };

@@ -20,8 +20,8 @@ const validTransitions = {
   PROCESSING: ['READY_TO_SHIP', 'READY_FOR_DELIVERY', 'FAILED'],
   READY_TO_SHIP: ['SHIPPED', 'FAILED'],
   READY_FOR_DELIVERY: ['SHIPPED', 'FAILED', 'ON_HOLD'],
-  SHIPPED: ['DELIVERED', 'COMPLETED', 'FAILED', 'RETURNED'],
-  DELIVERED: ['COMPLETED', 'RETURNED'],
+  SHIPPED: ['DELIVERED', 'COMPLETED', 'FAILED', 'RETURNED', 'REFUND_REQUESTED'],
+  DELIVERED: ['COMPLETED', 'RETURNED', 'REFUND_REQUESTED'],
   COMPLETED: ['RETURNED'], // Final state but allows returns
   CANCELLED: [], // Final state
   ABANDONED: [], // Final state
@@ -100,6 +100,15 @@ const validateTransitionRules = async (trx, order, newStatus) => {
     }
   }
 
+  // CONFIRMED → IN_PRODUCTION / PROCESSING: Wajib sudah ada pembayaran COMPLETED (Xendit atau Transfer Manual dengan bukti transfer)
+  if (order.status === 'CONFIRMED' && ['IN_PRODUCTION', 'PROCESSING'].includes(newStatus)) {
+    if (!order.payment || order.payment.status !== 'COMPLETED') {
+      throw new BadRequestError(
+        'Pesanan belum dibayar! Untuk masuk tahap produksi/proses tanpa Xendit, wajib menggunakan fitur "Catat Transfer Manual" dengan melampirkan bukti transfer.'
+      );
+    }
+  }
+
   // READY_TO_SHIP or READY_FOR_DELIVERY → SHIPPED: Require tracking number
   if (['READY_TO_SHIP', 'READY_FOR_DELIVERY'].includes(order.status) && newStatus === 'SHIPPED') {
     if (!order.trackingNumber && (!order.tracking || !order.tracking.trackingNumber)) {
@@ -129,8 +138,13 @@ const updateOrderStatus = async (orderId, newStatus, updatedBy, reason = null, n
       throw new BadRequestError('Order not found');
     }
 
-    // Get payment info for validation
-    const payment = await trx('payment').select('status').where('orderId', orderId).first();
+    // Get completed payment first (fallback to latest payment) for accurate validation
+    const payment =
+      (await trx('payment')
+        .select('status')
+        .where({ orderId, status: 'COMPLETED' })
+        .first()) ||
+      (await trx('payment').select('status').where('orderId', orderId).orderBy('createdAt', 'desc').first());
 
     // Get tracking info for validation
     const tracking = await trx('orderTracking')
@@ -312,12 +326,14 @@ const triggerStatusNotification = async (trx, orderId, status, order) => {
     },
     SHIPPED: {
       title: 'Pesanan Telah Dikirim! 📦',
-      message: 'Pesanan Anda telah diserahkan ke kurir. Silakan cek nomor resi Anda.',
+      message:
+        'Pesanan Anda telah diserahkan ke kurir. Silakan cek nomor resi Anda. PENTING: Saat paket tiba nanti, jangan lupa rekam video unboxing dari paket tersegel & foto jika ada kerusakan — tanpa dokumentasi unboxing, pihak produsen tidak bertanggung jawab atas klaim kerusakan.',
       type: 'SHIPPED',
     },
     DELIVERED: {
       title: 'Pesanan Telah Tiba! ✅',
-      message: 'Pesanan Anda telah sampai di tujuan. Terima kasih telah berbelanja di AriaNation!',
+      message:
+        'Pesanan Anda telah sampai di tujuan. PENTING: Sebelum membuka paket, harap rekam video unboxing (tanpa jeda) serta foto apabila ada kerusakan barang. Tanpa adanya dokumentasi unboxing, pihak produsen tidak bertanggung jawab atas klaim kerusakan/retur.',
       type: 'DELIVERED',
     },
     COMPLETED: {

@@ -25,7 +25,12 @@ export default function StoreSettingsManager() {
     tier_gold_discount: '',
     tier_platinum_discount: '',
     shipping_returns_info_id: '',
-    shipping_returns_info_en: ''
+    shipping_returns_info_en: '',
+    whatsapp_business_number: '',
+    whatsapp_consultation_message_id: '',
+    whatsapp_consultation_message_en: '',
+    sablon_deadline_note_id: '',
+    sablon_deadline_note_en: ''
   });
   const [couriers, setCouriers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -471,6 +476,43 @@ export default function StoreSettingsManager() {
               <p className="text-xs text-gray-500 mt-3">
                 Pengaturan ini akan langsung mengunci kalender di form permintaan sablon pelanggan jika jumlah melebihi ketentuan. Kosongkan untuk menggunakan default sistem.
               </p>
+
+              <div className="mt-5 p-4 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50/70 dark:bg-gray-800/40">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-gray-800 dark:text-gray-200 mb-1">
+                  Teks Informasi & Pengumuman Jadwal Produksi (Custom Sablon)
+                </h4>
+                <p className="text-xs text-gray-500 mb-4">
+                  Teks ini tampil di bawah pemilihan <strong>Pengajuan Target Selesai</strong> di halaman Custom Sablon. Admin/Owner dapat mengubahnya kapan saja (misal saat tanggal merah, libur workshop, atau perbaikan mesin).
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                      Keterangan Bahasa Indonesia (ID)
+                    </label>
+                    <textarea
+                      name="sablon_deadline_note_id"
+                      value={settings.sablon_deadline_note_id || ''}
+                      onChange={handleChange}
+                      rows={3}
+                      className="w-full border border-gray-300 dark:border-gray-600 rounded p-2.5 text-xs focus:ring-1 focus:ring-aria-maroon dark:bg-gray-700 dark:text-white"
+                      placeholder="Tuliskan keterangan estimasi jadwal produksi dalam Bahasa Indonesia..."
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
+                      Keterangan Bahasa Inggris (EN)
+                    </label>
+                    <textarea
+                      name="sablon_deadline_note_en"
+                      value={settings.sablon_deadline_note_en || ''}
+                      onChange={handleChange}
+                      rows={3}
+                      className="w-full border border-gray-300 dark:border-gray-600 rounded p-2.5 text-xs focus:ring-1 focus:ring-aria-maroon dark:bg-gray-700 dark:text-white"
+                      placeholder="Write the production schedule notice in English..."
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
   
           {/* Omnichannel Settings */}
@@ -549,6 +591,61 @@ export default function StoreSettingsManager() {
                       className="w-full border border-gray-300 dark:border-gray-600 rounded-lg p-3 text-sm focus:ring-2 focus:ring-aria-maroon dark:bg-gray-700 dark:text-white"
                       placeholder="Write the shipping & returns policy in English..."
                     />
+                  </div>
+                </div>
+              </div>
+
+              <div className="md:col-span-2 pt-4 border-t border-gray-100 dark:border-gray-700">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-gray-800 dark:text-gray-200 mb-1">
+                  Konsultasi WhatsApp Business (Custom Sablon)
+                </h4>
+                <p className="text-xs text-gray-500 mb-4">
+                  Atur nomor WhatsApp Business dan pesan pembuka otomatis yang digunakan oleh tombol <strong>Konsultasi Gratis (Start Free Consultation)</strong> pada halaman Custom Sablon.
+                </p>
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
+                      Nomor WhatsApp Business
+                    </label>
+                    <input
+                      type="text"
+                      name="whatsapp_business_number"
+                      value={settings.whatsapp_business_number || ''}
+                      onChange={handleChange}
+                      className="w-full md:w-1/2 border border-gray-300 dark:border-gray-600 rounded-lg p-3 text-sm focus:ring-2 focus:ring-aria-maroon dark:bg-gray-700 dark:text-white"
+                      placeholder="Contoh: 6281234567890 atau 081234567890"
+                    />
+                    <p className="text-xs text-gray-500 mt-1">
+                      Format internasional diawali <code>62</code> (atau <code>08...</code>, sistem akan mengonversi otomatis ke link <code>wa.me</code>).
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
+                        Pesan Pembuka Otomatis (Bahasa Indonesia)
+                      </label>
+                      <textarea
+                        name="whatsapp_consultation_message_id"
+                        value={settings.whatsapp_consultation_message_id || ''}
+                        onChange={handleChange}
+                        rows={3}
+                        className="w-full border border-gray-300 dark:border-gray-600 rounded-lg p-3 text-sm focus:ring-2 focus:ring-aria-maroon dark:bg-gray-700 dark:text-white"
+                        placeholder="Halo Admin Arianation, saya ingin konsultasi gratis mengenai Custom Sablon..."
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
+                        Pesan Pembuka Otomatis (English)
+                      </label>
+                      <textarea
+                        name="whatsapp_consultation_message_en"
+                        value={settings.whatsapp_consultation_message_en || ''}
+                        onChange={handleChange}
+                        rows={3}
+                        className="w-full border border-gray-300 dark:border-gray-600 rounded-lg p-3 text-sm focus:ring-2 focus:ring-aria-maroon dark:bg-gray-700 dark:text-white"
+                        placeholder="Hello Arianation Team, I would like a free consultation regarding Custom Screen Printing..."
+                      />
+                    </div>
                   </div>
                 </div>
               </div>

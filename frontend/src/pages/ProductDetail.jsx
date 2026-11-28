@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { FiHeart, FiMinus, FiPlus, FiChevronLeft, FiChevronRight, FiMaximize2, FiExternalLink, FiFileText, FiX } from 'react-icons/fi';
+import { FiHeart, FiMinus, FiPlus, FiChevronLeft, FiChevronRight, FiMaximize2, FiExternalLink, FiFileText, FiX, FiStar } from 'react-icons/fi';
 import SEOHead from '../components/SEOHead';
+import ReviewSection from '../components/ReviewSection';
 import useCartStore from '../store/cartStore';
 import useAuthStore from '../store/authStore';
 import useUIStore from '../store/uiStore';
@@ -34,6 +35,23 @@ export default function ProductDetail() {
   const [openAccordion, setOpenAccordion] = useState('details'); // 'details', 'size', 'shipping'
   const [isSizeGuideModalOpen, setIsSizeGuideModalOpen] = useState(false);
   const [shippingReturnsInfo, setShippingReturnsInfo] = useState({ id: '', en: '' });
+  const [reviews, setReviews] = useState([]);
+  const [reviewStats, setReviewStats] = useState({ totalReviews: 0, avgRating: 0 });
+  const [reviewsLoading, setReviewsLoading] = useState(true);
+
+  useEffect(() => {
+    if (!id) return;
+    setReviewsLoading(true);
+    api.get(`/reviews/product/${id}`)
+      .then((res) => {
+        if (res.data?.success && res.data.data) {
+          setReviews(res.data.data.reviews || []);
+          setReviewStats(res.data.data.stats || { totalReviews: 0, avgRating: 0 });
+        }
+      })
+      .catch(() => {})
+      .finally(() => setReviewsLoading(false));
+  }, [id]);
 
   useEffect(() => {
     api.get('/settings').then(res => {
@@ -348,9 +366,25 @@ export default function ProductDetail() {
 
           {/* Right Column: Product Details */}
           <div className="w-full md:w-2/5 flex flex-col pt-2">
-            <h1 className="text-2xl lg:text-3xl font-medium tracking-tight uppercase text-black mb-4 leading-snug">
+            <h1 className="text-2xl lg:text-3xl font-medium tracking-tight uppercase text-black mb-2 leading-snug">
               {product.productName}
             </h1>
+
+            {/* Compact Shopee-style Rating Summary Shortcut (scrolls down to Reviews section) */}
+            <button
+              type="button"
+              onClick={() => document.getElementById('product-reviews')?.scrollIntoView({ behavior: 'smooth' })}
+              className="inline-flex items-center gap-2 text-xs text-gray-600 hover:text-black mb-4 w-max transition-colors"
+            >
+              <span className="inline-flex items-center gap-1 font-bold text-black">
+                <FiStar size={14} className={reviewStats.totalReviews > 0 ? 'fill-amber-400 text-amber-400' : 'text-gray-300'} />
+                {reviewStats.totalReviews > 0 ? Number(reviewStats.avgRating).toFixed(1) : '0.0'}
+              </span>
+              <span className="text-gray-300">|</span>
+              <span className="underline underline-offset-2">
+                {reviewStats.totalReviews} {isEnglish ? 'Reviews' : 'Ulasan'}
+              </span>
+            </button>
 
             <div className="text-base text-gray-700 mb-8 font-medium">
               Rp {displayPrice.toLocaleString('id-ID')}
@@ -665,6 +699,16 @@ export default function ProductDetail() {
 
           </div>
         </div>
+
+        {/* Customer Reviews Section (Bottom of Product Detail, Shopee/Tokopedia style) */}
+        <section id="product-reviews" className="mt-20 pt-12 border-t border-gray-200">
+          <ReviewSection
+            reviews={reviews}
+            stats={reviewStats}
+            mode="retail"
+            loading={reviewsLoading}
+          />
+        </section>
       </div>
 
       {/* Modal Lightbox Size Guide */}

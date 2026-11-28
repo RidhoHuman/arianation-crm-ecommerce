@@ -284,7 +284,7 @@
     "sablonDesc": "Your custom print order has finished production. Please select a shipping method and complete the final payment.",
     "payRemaining": "Complete Payment",
     "reviewSent": "✓ Review Sent",
-    "leaveReview": "Leave Review (+500 Points)"
+    "leaveReview": "Leave Review (+{{points}} Points)"
   },
   "account": {
     "pageTitle": "My Account",

@@ -465,8 +465,10 @@ const getDraftCustomOrders = async (req, res, next) => {
   try {
     const userId = req.user.id;
     const drafts = await knex('designRequest')
-      .where({ userId, status: 'DRAFT' })
-      .orderBy('createdAt', 'desc');
+      .leftJoin('product', 'designRequest.productTypeForSablon', 'product.id')
+      .select('designRequest.*', 'product.productName as productName')
+      .where({ 'designRequest.userId': userId, 'designRequest.status': 'DRAFT' })
+      .orderBy('designRequest.createdAt', 'desc');
 
     return sendSuccess(res, drafts, 'Draft items retrieved');
   } catch (error) {

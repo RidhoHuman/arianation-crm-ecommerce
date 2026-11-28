@@ -221,11 +221,39 @@ const getOrderById = async (req, res, next) => {
       product: { productName: item.productName },
     }));
 
-    // Attach designRequests if this is a Sablon order
-    const designRequests = await knex('designRequest').where('orderId', id);
+    // Attach designRequests if this is a Sablon order (with product name, base price, weight_gram & latest admin review note)
+    const designRequests = await knex('designRequest')
+      .leftJoin('product', 'designRequest.productTypeForSablon', 'product.id')
+      .select(
+        'designRequest.*',
+        'product.productName as productName',
+        'product.price as baseProductPrice',
+        'product.weight_gram as productWeightGram'
+      )
+      .where('designRequest.orderId', id);
     if (designRequests && designRequests.length > 0) {
-      order.designRequests = designRequests;
+      const drIds = designRequests.map((dr) => dr.id);
+      const feedbacks = await knex('designFeedback')
+        .whereIn('designRequestId', drIds)
+        .orderBy('createdAt', 'desc');
+
+      order.designRequests = designRequests.map((dr) => {
+        const drFeedbacks = feedbacks.filter((f) => f.designRequestId === dr.id);
+        const priceFeedback =
+          drFeedbacks.find((f) => f.feedbackType === 'PRICE_ESTIMATE') || drFeedbacks[0] || null;
+        return {
+          ...dr,
+          adminReviewNote: priceFeedback ? priceFeedback.feedbackText : null,
+          feedbacks: drFeedbacks,
+        };
+      });
     }
+
+    // Attach reviewed product IDs so OrderTracking remembers already-reviewed items after refresh
+    const existingReviews = await knex('product_review')
+      .where('orderId', id)
+      .select('productId');
+    order.reviewedProductIds = existingReviews.map((r) => r.productId);
 
     // Attach payments and totalPaid
     const payments = await knex('payment').where('orderId', id).orderBy('createdAt', 'desc');
@@ -234,20 +262,35 @@ const getOrderById = async (req, res, next) => {
       .filter((p) => p.status === 'COMPLETED')
       .reduce((sum, p) => sum + p.amount, 0);
 
-    // Attach Biteship tracking manifest
-    try {
-      const shippingService = require('../services/shippingService');
-      const courierCode = order.shippingCourier
-        ? order.shippingCourier.split('-')[0].trim().toLowerCase()
-        : 'jne';
-      order.biteshipTracking = await shippingService.getTracking({
-        biteshipOrderId: order.biteshipOrderId,
-        waybillId: order.trackingNumber,
-        courierCode,
-        order,
-      });
-    } catch (trackErr) {
-      console.warn('Failed to attach biteshipTracking:', trackErr.message);
+    // Attach Biteship tracking manifest ONLY when order has shipping courier & is paid/active for delivery
+    const isSablonOrder = !!(order.designRequests && order.designRequests.length > 0);
+    const isUnpaidSablon =
+      isSablonOrder &&
+      Number(order.totalPaid || 0) <= 0 &&
+      ['PENDING', 'CONFIRMED'].includes(order.status);
+    const shouldFetchBiteship =
+      order.deliveryType !== 'PICKUP' &&
+      !isUnpaidSablon &&
+      !['PENDING', 'CANCELLED'].includes(order.status) &&
+      Boolean(order.shippingCourier || order.trackingNumber || order.biteshipOrderId);
+
+    if (shouldFetchBiteship) {
+      try {
+        const shippingService = require('../services/shippingService');
+        const courierCode = order.shippingCourier
+          ? order.shippingCourier.split('-')[0].trim().toLowerCase()
+          : 'jne';
+        order.biteshipTracking = await shippingService.getTracking({
+          biteshipOrderId: order.biteshipOrderId,
+          waybillId: order.trackingNumber,
+          courierCode,
+          order,
+        });
+      } catch (trackErr) {
+        console.warn('Failed to attach biteshipTracking:', trackErr.message);
+      }
+    } else {
+      order.biteshipTracking = null;
     }
 
     return sendSuccess(res, order, MESSAGES.ORDER_FOUND);
@@ -1155,9 +1198,30 @@ const getShippingRates = async (req, res, next) => {
         }
       }
 
-      // Logika Buffer Dinamis (Sprint 1)
-      const packagingBuffer = totalQty < 3 ? 50 : 250; // Polymailer 50g, Kardus 250g
+      // Buffer Kemasan Seragam (50g Polymailer)
+      const itemsWeightOnly = totalWeight;
+      const packagingBuffer = totalQty > 0 ? 50 : 0;
       totalWeight += packagingBuffer;
+
+      const shippingService = require('../services/shippingService');
+      const rates = await shippingService.getRates({
+        destinationPostalCode,
+        weight: totalWeight || 250,
+      });
+
+      return sendSuccess(
+        res,
+        {
+          ...rates,
+          weightSummary: {
+            totalQty,
+            itemsWeight: itemsWeightOnly,
+            packagingBuffer,
+            totalWeight: totalWeight || 250,
+          },
+        },
+        'Tarif pengiriman berhasil diambil'
+      );
     } else if (weight) {
       totalWeight = Number(weight);
     }
@@ -1171,7 +1235,19 @@ const getShippingRates = async (req, res, next) => {
       weight: totalWeight,
     });
 
-    return sendSuccess(res, rates, 'Tarif pengiriman berhasil diambil');
+    return sendSuccess(
+      res,
+      {
+        ...rates,
+        weightSummary: {
+          totalQty: 0,
+          itemsWeight: totalWeight,
+          packagingBuffer: 0,
+          totalWeight,
+        },
+      },
+      'Tarif pengiriman berhasil diambil'
+    );
   } catch (error) {
     next(error);
   }
@@ -1320,12 +1396,12 @@ const requestRefund = async (req, res, next) => {
       }
     }
 
-    // Gatekeeping: Hanya saat CONFIRMED atau PAID_WAITING_APPROVAL
-    if (order.status !== 'CONFIRMED' && order.status !== 'PAID_WAITING_APPROVAL') {
+    // Gatekeeping: Pengajuan refund diperbolehkan saat pesanan sedang/telah dikirim (SHIPPED/DELIVERED) sebelum diselesaikan (COMPLETED)
+    if (!['SHIPPED', 'DELIVERED'].includes(order.status)) {
       return res.status(403).json({
         success: false,
         message:
-          'Pembatalan sepihak dan refund hanya bisa diajukan saat pesanan belum diproses (berstatus CONFIRMED atau PAID_WAITING_APPROVAL).',
+          'Pengajuan retur & refund hanya dapat dilakukan saat barang sudah dikirim/diterima (SHIPPED/DELIVERED) sebelum menekan tombol Pesanan Diterima.',
       });
     }
 

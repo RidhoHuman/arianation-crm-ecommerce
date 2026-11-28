@@ -97,14 +97,19 @@ export default function AdminReviews() {
                   reviews.map((rev) => (
                     <tr key={rev.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
                       <td className="p-4 align-top">
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${rev.reviewType === 'CUSTOM_SABLON' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'}`}>
+                            {rev.reviewType === 'CUSTOM_SABLON' ? 'Custom Sablon' : 'Retail'}
+                          </span>
+                        </div>
                         <span className="font-medium text-sm text-gray-900 dark:text-white block">{rev.productName}</span>
-                        <span className="text-xs text-gray-500 mt-1 block">ID: {rev.productId.substring(0,8)}...</span>
+                        <span className="text-xs text-gray-500 mt-1 block">ID: {String(rev.productId || '').substring(0,8)}...</span>
                       </td>
                       <td className="p-4 align-top">
                         <span className="font-semibold text-sm text-gray-900 dark:text-white block">{rev.userName}</span>
                         <span className="text-xs text-gray-500 block">{rev.userEmail}</span>
                         <span className="text-[10px] text-gray-400 mt-1 block">
-                           {new Date(rev.createdAt).toLocaleDateString('id-ID')}
+                           {(rev.created_at || rev.createdAt) ? new Date(rev.created_at || rev.createdAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'}
                         </span>
                       </td>
                       <td className="p-4 align-top">

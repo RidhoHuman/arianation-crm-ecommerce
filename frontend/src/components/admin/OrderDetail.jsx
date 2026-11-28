@@ -1,7 +1,8 @@
               import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
-import { FiArrowLeft, FiMapPin, FiCreditCard, FiPackage, FiTruck, FiClock, FiFileText, FiCheckCircle, FiAlertCircle } from 'react-icons/fi';
+import { computeOrderFinancials, computeSablonItemBreakdown } from '../../utils/orderTotals';
+import { FiArrowLeft, FiMapPin, FiCreditCard, FiPackage, FiTruck, FiClock, FiFileText, FiCheckCircle, FiAlertCircle, FiUpload, FiX } from 'react-icons/fi';
 import { toast } from 'react-toastify';
 
 export default function OrderDetail() {
@@ -15,6 +16,31 @@ export default function OrderDetail() {
   const [actualWeight, setActualWeight] = useState(250);
   const [pickupLoading, setPickupLoading] = useState(false);
   const [pelunasanLoading, setPelunasanLoading] = useState(false);
+
+  // Manual Bank Transfer Verification Modal states
+  const [manualPayOpen, setManualPayOpen] = useState(false);
+  const [manualPayType, setManualPayType] = useState('FULL');
+  const [manualPayAmount, setManualPayAmount] = useState('');
+  const [manualPayBank, setManualPayBank] = useState('BCA');
+  const [manualPayDeliveryType, setManualPayDeliveryType] = useState('PICKUP');
+  const [manualPayCourier, setManualPayCourier] = useState('JNE - Trucking (JTR)');
+  const [manualPayShippingCost, setManualPayShippingCost] = useState('0');
+  const [manualPayNotes, setManualPayNotes] = useState('');
+  const [manualPayReceiptUrl, setManualPayReceiptUrl] = useState('');
+  const [manualPayUploading, setManualPayUploading] = useState(false);
+  const [manualPaySubmitting, setManualPaySubmitting] = useState(false);
+
+  // Manual Tracking / Ekspedisi Modal states (untuk pesanan partai besar / tanpa Biteship)
+  const [manualTrackOpen, setManualTrackOpen] = useState(false);
+  const [manualTrackCarrier, setManualTrackCarrier] = useState('');
+  const [manualTrackNumber, setManualTrackNumber] = useState('');
+  const [manualTrackNotes, setManualTrackNotes] = useState('');
+  const [manualTrackShipMode, setManualTrackShipMode] = useState('MANUAL_TRANSFER'); // 'MANUAL_TRANSFER' | 'DFOD' | 'ALREADY_PAID'
+  const [manualTrackShipCost, setManualTrackShipCost] = useState('');
+  const [manualTrackShipBank, setManualTrackShipBank] = useState('BCA');
+  const [manualTrackShipReceipt, setManualTrackShipReceipt] = useState('');
+  const [manualTrackUploading, setManualTrackUploading] = useState(false);
+  const [manualTrackSubmitting, setManualTrackSubmitting] = useState(false);
 
   useEffect(() => {
     fetchOrderDetail();
@@ -37,7 +63,158 @@ export default function OrderDetail() {
     }
   };
 
+  const openManualPayModal = (defaultType) => {
+    const f = computeOrderFinancials(order);
+    const chosenType =
+      defaultType || (order?.status === 'WAITING_FINAL_PAYMENT' ? 'FINAL' : 'FULL');
+    setManualPayType(chosenType);
+    if (chosenType === 'DP') {
+      setManualPayAmount(String(Math.floor((f.subtotal || 0) * 0.5)));
+    } else if (chosenType === 'FINAL') {
+      setManualPayAmount(String(f.remainingBalance || Math.ceil((f.subtotal || 0) * 0.5) + (f.shippingCost || 0)));
+    } else {
+      setManualPayAmount(String(f.grandTotal || (f.subtotal || 0) + (f.shippingCost || 0)));
+    }
+    setManualPayBank('BCA');
+    setManualPayDeliveryType(order?.deliveryType === 'PICKUP' ? 'PICKUP' : (order?.shippingCourier ? 'SHIPPING' : 'PICKUP'));
+    setManualPayCourier(order?.shippingCourier || 'JNE - Trucking (JTR)');
+    setManualPayShippingCost(String(order?.shippingCost || 0));
+    setManualPayNotes('');
+    setManualPayReceiptUrl('');
+    setManualPayOpen(true);
+  };
+
+  const handleUploadShipReceipt = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setManualTrackUploading(true);
+      const formData = new FormData();
+      formData.append('image', file);
+      const res = await api.post('/uploads', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      const url = res.data?.data?.url || res.data?.url;
+      if (!url) throw new Error('URL bukti transfer ongkir tidak ditemukan');
+      setManualTrackShipReceipt(url);
+      toast.success('Bukti transfer ongkir berhasil diunggah!');
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Gagal mengunggah bukti transfer ongkir');
+    } finally {
+      setManualTrackUploading(false);
+    }
+  };
+
+  const handleSubmitManualTracking = async (e) => {
+    e.preventDefault();
+    if (!manualTrackCarrier.trim() || !manualTrackNumber.trim()) {
+      toast.error('Nama kurir/ekspedisi dan nomor resi wajib diisi!');
+      return;
+    }
+    const needShippingPay = Number(order?.shippingCost || 0) <= 0;
+    if (needShippingPay && manualTrackShipMode === 'MANUAL_TRANSFER') {
+      if (!manualTrackShipCost || Number(manualTrackShipCost) <= 0) {
+        toast.error('Nominal biaya ongkir wajib diisi!');
+        return;
+      }
+      if (!manualTrackShipReceipt) {
+        toast.error('Foto bukti transfer ongkir wajib diunggah!');
+        return;
+      }
+    }
+    try {
+      setManualTrackSubmitting(true);
+      await api.put(`/admin/orders/${id}/tracking`, {
+        carrier: manualTrackCarrier.trim(),
+        trackingNumber: manualTrackNumber.trim(),
+        notes: manualTrackNotes.trim() || 'Pengiriman via ekspedisi manual',
+        markAsShipped: true,
+        shippingPaymentMode: needShippingPay ? manualTrackShipMode : 'ALREADY_PAID',
+        shippingCost: needShippingPay && manualTrackShipMode === 'MANUAL_TRANSFER' ? Number(manualTrackShipCost) : undefined,
+        shippingBankName: manualTrackShipBank,
+        shippingReceiptUrl: manualTrackShipReceipt || undefined,
+      });
+      toast.success('Nomor resi & status ongkir tersimpan, pesanan menjadi SHIPPED!');
+      setManualTrackOpen(false);
+      await fetchOrderDetail();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Gagal menyimpan nomor resi manual');
+    } finally {
+      setManualTrackSubmitting(false);
+    }
+  };
+
+  const handleUploadManualReceipt = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setManualPayUploading(true);
+      const formData = new FormData();
+      formData.append('image', file);
+      const res = await api.post('/uploads', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      const url = res.data?.data?.url || res.data?.url;
+      if (!url) throw new Error('URL bukti transfer tidak ditemukan');
+      setManualPayReceiptUrl(url);
+      toast.success('Bukti transfer berhasil diunggah!');
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Gagal mengunggah bukti transfer');
+    } finally {
+      setManualPayUploading(false);
+    }
+  };
+
+  const handleSubmitManualPayment = async (e) => {
+    e.preventDefault();
+    if (!manualPayReceiptUrl) {
+      toast.error('Wajib mengunggah foto bukti transfer terlebih dahulu!');
+      return;
+    }
+    if (!manualPayAmount || Number(manualPayAmount) <= 0) {
+      toast.error('Nominal pembayaran tidak valid');
+      return;
+    }
+    try {
+      setManualPaySubmitting(true);
+      const res = await api.post(`/admin/orders/${id}/manual-payment`, {
+        paymentType: manualPayType,
+        amount: Number(manualPayAmount),
+        bankName: manualPayBank,
+        receiptUrl: manualPayReceiptUrl,
+        notes: manualPayNotes,
+        deliveryType: manualPayDeliveryType,
+        shippingCourier: manualPayDeliveryType === 'SHIPPING' ? manualPayCourier : 'Ambil di Toko',
+        shippingCost: manualPayDeliveryType === 'SHIPPING' ? Number(manualPayShippingCost || 0) : 0,
+      });
+      toast.success(res.data?.message || 'Transfer manual diverifikasi!');
+      setManualPayOpen(false);
+      await fetchOrderDetail();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Gagal mencatat pembayaran manual');
+    } finally {
+      setManualPaySubmitting(false);
+    }
+  };
+
   const handleUpdateStatus = async () => {
+    // Jika Admin memilih IN_PRODUCTION atau PROCESSING pada order yang BELUM dibayar,
+    // paksa buka modal Verifikasi Bukti Transfer Manual agar tidak bisa bypass pembayaran!
+    const hasCompletedPay =
+      (order?.payment && order.payment.status === 'COMPLETED') ||
+      (Array.isArray(order?.payments) && order.payments.some((p) => p.status === 'COMPLETED')) ||
+      Number(order?.totalPaid || 0) > 0;
+
+    if (
+      order?.status === 'CONFIRMED' &&
+      ['IN_PRODUCTION', 'PROCESSING'].includes(status) &&
+      !hasCompletedPay
+    ) {
+      toast.info('Pesanan belum memiliki bukti pembayaran. Silakan unggah bukti transfer terlebih dahulu.');
+      openManualPayModal('FULL');
+      return;
+    }
+
     try {
       setUpdateLoading(true);
       await api.put(`/admin/orders/${id}/status`, { status });
@@ -133,22 +310,17 @@ export default function OrderDetail() {
       : order.deliveryAddress;
   } catch(e) {}
 
-  const isSablon = order.orderNumber?.startsWith('SAB-');
-  const itemsSubtotal = order.items?.reduce((sum, item) => sum + (parseInt(item.unitPrice || item.price || 0) * parseInt(item.quantity || 1)), 0) || 0;
-  const trueSubtotal = isSablon ? parseInt(order.totalAmount || 0) : itemsSubtotal;
-  const shippingCost = parseInt(order.shippingCost || 0);
-  const tierDiscountAmount = !isSablon ? parseInt(order.tierDiscountAmount || 0) : 0;
-  const voucherDiscountAmount = !isSablon ? parseInt(order.voucherDiscountAmount || 0) : 0;
-  const grandTotal = isSablon
-    ? trueSubtotal + shippingCost
-    : parseInt(order.totalAmount || (trueSubtotal - tierDiscountAmount - voucherDiscountAmount + shippingCost));
-  const pointsDiscountAmount = !isSablon
-    ? Math.max(0, trueSubtotal - tierDiscountAmount - voucherDiscountAmount + shippingCost - grandTotal)
-    : 0;
-  
-  const isDpPayment = order.payment && order.payment.paymentType === 'DP';
-  const totalDibayarDP = isDpPayment ? parseInt(order.payment.amount || 0) : 0;
-  const sisaTagihan = trueSubtotal - totalDibayarDP;
+  const fin = computeOrderFinancials(order);
+  const isSablon = fin.isSablon;
+  const trueSubtotal = fin.subtotal;
+  const shippingCost = fin.shippingCost;
+  const tierDiscountAmount = fin.tierDisc;
+  const voucherDiscountAmount = fin.voucherDisc;
+  const pointsDiscountAmount = fin.pointsDisc;
+  const grandTotal = fin.grandTotal;
+  const isDpPayment = fin.isDpPayment;
+  const totalDibayarDP = fin.dpPaid || fin.totalPaid;
+  const sisaTagihan = fin.remainingBalance;
 
   const isOverdue = order.designRequests?.some(dr => {
     if (!dr.deadline) return false;
@@ -256,6 +428,17 @@ export default function OrderDetail() {
           >
             {updateLoading ? 'Update...' : 'Update Status'}
           </button>
+
+          {((order.status === 'CONFIRMED' && fin.totalPaid <= 0) || order.status === 'WAITING_FINAL_PAYMENT') && (
+            <button
+              type="button"
+              onClick={() => openManualPayModal(order.status === 'WAITING_FINAL_PAYMENT' ? 'FINAL' : 'FULL')}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 shadow-sm"
+              title="Catat pembayaran transfer rekening langsung (wajib lampirkan bukti transfer)"
+            >
+              <FiUpload /> {order.status === 'WAITING_FINAL_PAYMENT' ? 'Catat Pelunasan Manual' : 'Catat Transfer Manual'}
+            </button>
+          )}
           
           {order.orderNumber?.startsWith('SAB-') && order.status === 'WAITING_FINAL_PAYMENT' && order.paymentOption === 'DP_50' && (
               <button
@@ -278,21 +461,52 @@ export default function OrderDetail() {
           )}
 
           {order.deliveryType === 'SHIPPING' && order.status === 'READY_TO_SHIP' && !order.trackingNumber && (
-            <div className="flex items-center gap-2 ml-4 pl-4 border-l border-gray-300">
-              <input 
-                type="number" 
-                value={actualWeight}
-                onChange={(e) => setActualWeight(e.target.value)}
-                placeholder="Berat (gram)"
-                className="w-24 bg-white border border-gray-300 text-gray-700 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2"
-              />
-              <span className="text-xs text-gray-500">gram</span>
+            <div className="flex flex-wrap items-center gap-2 ml-2 pl-3 border-l border-gray-300">
+              {order.shippingCourier ? (
+                <>
+                  <input 
+                    type="number" 
+                    value={actualWeight}
+                    onChange={(e) => setActualWeight(e.target.value)}
+                    placeholder="Berat (gram)"
+                    className="w-24 bg-white border border-gray-300 text-gray-700 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2"
+                  />
+                  <span className="text-xs text-gray-500">gram</span>
+                  <button
+                    onClick={handleRequestPickup}
+                    disabled={pickupLoading}
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                  >
+                    <FiTruck /> {pickupLoading ? 'Requesting...' : 'Request Pickup Kurir'}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleCompletePickup}
+                  disabled={updateLoading}
+                  className="bg-amber-500 hover:bg-amber-600 text-white px-3 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                  title="Selesaikan sebagai ambil di toko jika customer mengambil langsung"
+                >
+                  <FiCheckCircle /> Serahkan di Toko
+                </button>
+              )}
               <button
-                onClick={handleRequestPickup}
-                disabled={pickupLoading || !order.shippingCourier}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 flex items-center gap-2"
+                type="button"
+                onClick={() => {
+                  setManualTrackCarrier(order.shippingCourier || 'JNE - Trucking (JTR)');
+                  setManualTrackNumber('');
+                  setManualTrackNotes('');
+                  setManualTrackShipMode(Number(order.shippingCost || 0) > 0 ? 'ALREADY_PAID' : 'MANUAL_TRANSFER');
+                  setManualTrackShipCost('');
+                  setManualTrackShipBank('BCA');
+                  setManualTrackShipReceipt('');
+                  setManualTrackOpen(true);
+                }}
+                className="bg-slate-800 hover:bg-slate-900 text-white px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5"
+                title="Input nomor resi manual (untuk ekspedisi kargo/partai besar di luar Biteship)"
               >
-                <FiTruck /> {pickupLoading ? 'Requesting...' : 'Request Pickup Kurir'}
+                <FiPackage /> Input Resi Manual
               </button>
             </div>
           )}
@@ -509,9 +723,32 @@ export default function OrderDetail() {
                             })()
                           }</p>
                         )}
-                        {sablonData.estimatedPrice && (
-                           <p className="mt-1"><span className="font-medium text-blue-600">Estimasi Harga Admin:</span> Rp {parseInt(sablonData.estimatedPrice).toLocaleString('id-ID')} / pcs</p>
-                        )}
+                        {sablonData.estimatedPrice && (() => {
+                          const br = computeSablonItemBreakdown(sablonData);
+                          if (!br) return null;
+                          return (
+                            <div className="mt-2 pt-2 border-t border-blue-100 space-y-0.5 text-[11px]">
+                              <p className="font-bold text-blue-700">
+                                Harga Final: Rp {br.unitTotal.toLocaleString('id-ID')} / pcs (Total Rp {br.total.toLocaleString('id-ID')})
+                              </p>
+                              {br.hasBreakdown && (
+                                <>
+                                  <p className="flex justify-between gap-2 text-gray-600">
+                                    <span>• Bahan ({sablonData.productName || 'Produk'}): Rp {br.baseUnit.toLocaleString('id-ID')}/pcs × {br.qty}</span>
+                                    <span className="font-medium text-gray-800">Rp {br.baseSubtotal.toLocaleString('id-ID')}</span>
+                                  </p>
+                                  <p className="flex justify-between gap-2 text-gray-600">
+                                    <span>
+                                      • Sablon ({sablonData.printTechnique || 'Custom'}
+                                      {sablonData.numberOfColors ? ` - ${sablonData.numberOfColors} Warna` : ''}): Rp {br.sablonUnit.toLocaleString('id-ID')}/pcs × {br.qty}
+                                    </span>
+                                    <span className="font-medium text-gray-800">Rp {br.sablonSubtotal.toLocaleString('id-ID')}</span>
+                                  </p>
+                                </>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
                     <div className="flex justify-between items-center mt-2">
@@ -563,7 +800,7 @@ export default function OrderDetail() {
 
               {pointsDiscountAmount > 0 && (
                 <div className="flex justify-between items-center text-sm text-amber-700 font-medium">
-                  <span>Diskon Poin Loyalti (Aria Points)</span>
+                  <span>Diskon Poin Loyalti (Aria Points{fin.pointsDiscPercent > 0 ? ` ${fin.pointsDiscPercent}%` : ''})</span>
                   <span>- Rp {pointsDiscountAmount.toLocaleString('id-ID')}</span>
                 </div>
               )}
@@ -601,7 +838,7 @@ export default function OrderDetail() {
                   </div>
                   <div className="flex justify-between items-center text-sm font-bold text-gray-800 pt-1 border-t border-gray-100">
                     <span>Sisa Tagihan Berikutnya</span>
-                    <span className="text-red-600">Rp {(sisaTagihan + parseInt(order.shippingCost || 0)).toLocaleString('id-ID')}</span>
+                    <span className="text-red-600">Rp {sisaTagihan.toLocaleString('id-ID')}</span>
                   </div>
                 </div>
               )}
@@ -745,13 +982,33 @@ export default function OrderDetail() {
                 </div>
               )}
               
-              {/* Payment Proof rendering if exists */}
-              {order.payment && order.payment.proofUrl ? (
+              {/* Payment Proof rendering if exists (supports receiptUrl & proofUrl) */}
+              {order.payment && (order.payment.receiptUrl || order.payment.proofUrl) ? (
                 <div className="pt-3 border-t border-gray-100">
-                  <span className="text-gray-500 block mb-2">Bukti Transfer:</span>
-                  <a href={order.payment.proofUrl} target="_blank" rel="noreferrer" className="block w-full h-32 rounded-lg border border-gray-200 overflow-hidden hover:border-blue-500 transition-colors">
-                    <img src={order.payment.proofUrl} alt="Bukti Transfer" className="w-full h-full object-cover" />
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-gray-500 text-xs font-semibold">Bukti Transfer Terverifikasi:</span>
+                    {order.payment.bankName && (
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100">
+                        {order.payment.bankName}
+                      </span>
+                    )}
+                  </div>
+                  <a
+                    href={order.payment.receiptUrl || order.payment.proofUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block w-full h-36 rounded-lg border border-gray-200 overflow-hidden hover:border-blue-500 transition-colors"
+                    title="Klik untuk lihat bukti transfer ukuran penuh"
+                  >
+                    <img
+                      src={order.payment.receiptUrl || order.payment.proofUrl}
+                      alt="Bukti Transfer"
+                      className="w-full h-full object-cover"
+                    />
                   </a>
+                  {order.payment.notes && (
+                    <p className="text-[11px] text-gray-500 mt-1.5 italic">Catatan: {order.payment.notes}</p>
+                  )}
                 </div>
               ) : order.payment ? (
                 (order.paymentMethod === 'XENDIT' || order.payment.method === 'XENDIT') && order.payment.status === 'COMPLETED' ? (
@@ -956,6 +1213,390 @@ export default function OrderDetail() {
         <p className="text-xs text-gray-500 mt-1">Struk ini adalah bukti pembayaran yang sah.</p>
       </div>
     </div>
+
+    {/* Modal Verifikasi Pembayaran Transfer Bank Manual (Wajib Bukti Transfer) */}
+    {manualPayOpen && (
+      <div
+        className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
+        onClick={() => !manualPaySubmitting && setManualPayOpen(false)}
+      >
+        <div
+          className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-gray-200 overflow-hidden max-h-[92vh] flex flex-col"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="px-5 py-4 bg-emerald-50 border-b border-emerald-100 flex items-center justify-between">
+            <div>
+              <h3 className="font-bold text-emerald-900 text-base flex items-center gap-2">
+                <FiCreditCard /> Verifikasi Transfer Rekening Manual
+              </h3>
+              <p className="text-[11px] text-emerald-700 mt-0.5">
+                Wajib lampirkan bukti transfer untuk pesanan partai besar / transfer langsung.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => !manualPaySubmitting && setManualPayOpen(false)}
+              className="text-emerald-700 hover:text-emerald-900 p-1"
+            >
+              <FiX className="text-xl" />
+            </button>
+          </div>
+
+          <form onSubmit={handleSubmitManualPayment} className="p-5 space-y-4 overflow-y-auto">
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1">Jenis Pembayaran *</label>
+              <select
+                value={manualPayType}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setManualPayType(val);
+                  if (val === 'DP') {
+                    setManualPayAmount(String(Math.floor((fin.subtotal || 0) * 0.5)));
+                  } else if (val === 'FINAL') {
+                    setManualPayAmount(String(fin.remainingBalance || Math.ceil((fin.subtotal || 0) * 0.5) + (fin.shippingCost || 0)));
+                  } else {
+                    setManualPayAmount(String(fin.grandTotal || (fin.subtotal || 0) + (fin.shippingCost || 0)));
+                  }
+                }}
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
+              >
+                {order.status === 'WAITING_FINAL_PAYMENT' ? (
+                  <option value="FINAL">Pelunasan Sisa Tagihan → Siap Kirim (READY_TO_SHIP)</option>
+                ) : (
+                  <>
+                    <option value="FULL">Lunas 100% → Masuk Produksi (IN_PRODUCTION)</option>
+                    <option value="DP">Uang Muka / DP 50% → Masuk Produksi (IN_PRODUCTION)</option>
+                  </>
+                )}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Nominal Diterima (Rp) *</label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  value={manualPayAmount}
+                  onChange={(e) => setManualPayAmount(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none font-bold text-emerald-700"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Bank / Rekening Tujuan *</label>
+                <input
+                  type="text"
+                  required
+                  value={manualPayBank}
+                  onChange={(e) => setManualPayBank(e.target.value)}
+                  placeholder="Cth: BCA Arianation"
+                  className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1">
+                Foto Bukti Transfer / Mutasi Bank <span className="text-red-600">* (Wajib)</span>
+              </label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleUploadManualReceipt}
+                disabled={manualPayUploading}
+                className="w-full text-xs border border-gray-300 rounded-lg p-2 bg-gray-50 file:mr-3 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-700"
+              />
+              {manualPayUploading && (
+                <p className="text-xs text-blue-600 mt-1.5 font-medium">Mengunggah foto bukti transfer...</p>
+              )}
+              {manualPayReceiptUrl && (
+                <div className="mt-2 relative rounded-lg overflow-hidden border border-emerald-200 bg-gray-50">
+                  <img
+                    src={manualPayReceiptUrl}
+                    alt="Preview Bukti Transfer"
+                    className="w-full h-36 object-contain bg-white"
+                  />
+                  <span className="absolute top-2 right-2 bg-emerald-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
+                    Terunggah ✓
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1">Metode Pengiriman / Pengambilan *</label>
+              <div className="grid grid-cols-2 gap-2 mb-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualPayDeliveryType('PICKUP');
+                    setManualPayShippingCost('0');
+                    if (manualPayType === 'FULL') {
+                      setManualPayAmount(String(fin.subtotal || 0));
+                    }
+                  }}
+                  className={`py-2 px-3 rounded-lg text-xs font-bold border transition-colors ${
+                    manualPayDeliveryType === 'PICKUP'
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+                  }`}
+                >
+                  🏪 Ambil di Toko
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualPayDeliveryType('SHIPPING');
+                    if (manualPayType === 'FULL') {
+                      const shipVal = Number(manualPayShippingCost || 0);
+                      setManualPayAmount(String((fin.subtotal || 0) + shipVal));
+                    }
+                  }}
+                  className={`py-2 px-3 rounded-lg text-xs font-bold border transition-colors ${
+                    manualPayDeliveryType === 'SHIPPING'
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+                  }`}
+                >
+                  🚚 Kirim Ekspedisi
+                </button>
+              </div>
+              {manualPayDeliveryType === 'SHIPPING' && (
+                <div className="space-y-2 mt-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={manualPayCourier}
+                      onChange={(e) => setManualPayCourier(e.target.value)}
+                      placeholder="Cth: JNE Trucking / Indah Cargo"
+                      className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      value={manualPayShippingCost}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setManualPayShippingCost(val);
+                        if (manualPayType === 'FULL') {
+                          setManualPayAmount(String((fin.subtotal || 0) + Math.max(0, Number(val || 0))));
+                        }
+                      }}
+                      placeholder="Ongkir (Rp)"
+                      className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
+                    />
+                  </div>
+                  <p className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                    {manualPayType === 'FULL'
+                      ? `Total Transfer (Produk Rp ${(fin.subtotal || 0).toLocaleString('id-ID')} + Ongkir Rp ${Math.max(0, Number(manualPayShippingCost || 0)).toLocaleString('id-ID')}) = Rp ${((fin.subtotal || 0) + Math.max(0, Number(manualPayShippingCost || 0))).toLocaleString('id-ID')} — lunas sekalian di depan!`
+                      : `Ongkir Rp ${Math.max(0, Number(manualPayShippingCost || 0)).toLocaleString('id-ID')} dicatat dan akan ditagihkan saat pelunasan.`}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1">Catatan / Referensi Mutasi</label>
+              <textarea
+                rows="2"
+                value={manualPayNotes}
+                onChange={(e) => setManualPayNotes(e.target.value)}
+                placeholder="Cth: Transfer BCA a.n. Panitia Konser tanggal 27/11 jam 15:40"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
+              />
+            </div>
+
+            <div className="flex gap-2 pt-2 border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => setManualPayOpen(false)}
+                disabled={manualPaySubmitting}
+                className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-lg transition-colors"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={manualPaySubmitting || manualPayUploading || !manualPayReceiptUrl}
+                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors disabled:opacity-50"
+              >
+                {manualPaySubmitting ? 'Menyimpan...' : 'Verifikasi & Proses Pesanan'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    )}
+
+    {/* Modal Input Resi / Ekspedisi Manual */}
+    {manualTrackOpen && (
+      <div
+        className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
+        onClick={() => !manualTrackSubmitting && setManualTrackOpen(false)}
+      >
+        <div
+          className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-gray-200 overflow-hidden"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+            <div>
+              <h3 className="font-bold text-base flex items-center gap-2">
+                <FiTruck /> Input Resi / Ekspedisi Manual
+              </h3>
+              <p className="text-[11px] text-slate-300 mt-0.5">
+                Untuk pengiriman kargo / partai besar atau kurir di luar Biteship.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => !manualTrackSubmitting && setManualTrackOpen(false)}
+              className="text-slate-300 hover:text-white p-1"
+            >
+              <FiX className="text-xl" />
+            </button>
+          </div>
+          <form onSubmit={handleSubmitManualTracking} className="p-5 space-y-4 max-h-[78vh] overflow-y-auto">
+            {Number(order?.shippingCost || 0) <= 0 && (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 space-y-3">
+                <div>
+                  <p className="text-xs font-bold text-amber-900">Status Pembayaran Ongkir (Belum Termasuk di Awal) *</p>
+                  <p className="text-[11px] text-amber-700 mt-0.5">
+                    Pilih apakah customer mentransfer ongkir ke rekening toko atau bayar langsung ke kurir di tujuan (DFOD).
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setManualTrackShipMode('MANUAL_TRANSFER')}
+                    className={`py-2 px-2.5 rounded-lg text-xs font-bold border transition-colors ${
+                      manualTrackShipMode === 'MANUAL_TRANSFER'
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white text-gray-700 border-amber-200 hover:bg-amber-100/50'
+                    }`}
+                  >
+                    🏦 Transfer Ongkir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setManualTrackShipMode('DFOD')}
+                    className={`py-2 px-2.5 rounded-lg text-xs font-bold border transition-colors ${
+                      manualTrackShipMode === 'DFOD'
+                        ? 'bg-slate-800 text-white border-slate-800'
+                        : 'bg-white text-gray-700 border-amber-200 hover:bg-amber-100/50'
+                    }`}
+                  >
+                    📦 Bayar di Tujuan (DFOD)
+                  </button>
+                </div>
+
+                {manualTrackShipMode === 'MANUAL_TRANSFER' && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">Biaya Ongkir (Rp) *</label>
+                        <input
+                          type="number"
+                          required
+                          min="1"
+                          value={manualTrackShipCost}
+                          onChange={(e) => setManualTrackShipCost(e.target.value)}
+                          placeholder="Cth: 55000"
+                          className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg bg-white font-bold text-emerald-700 outline-none focus:ring-2 focus:ring-emerald-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">Bank Tujuan *</label>
+                        <input
+                          type="text"
+                          required
+                          value={manualTrackShipBank}
+                          onChange={(e) => setManualTrackShipBank(e.target.value)}
+                          placeholder="BCA / BRI"
+                          className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-emerald-500"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Bukti Transfer Ongkir <span className="text-red-600">* (Wajib)</span>
+                      </label>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleUploadShipReceipt}
+                        disabled={manualTrackUploading}
+                        className="w-full text-xs border border-gray-300 rounded-lg p-1.5 bg-white"
+                      />
+                      {manualTrackUploading && (
+                        <p className="text-[11px] text-blue-600 mt-1 font-medium">Mengunggah bukti transfer ongkir...</p>
+                      )}
+                      {manualTrackShipReceipt && (
+                        <img
+                          src={manualTrackShipReceipt}
+                          alt="Bukti Ongkir"
+                          className="mt-2 h-24 w-full object-contain rounded border border-emerald-200 bg-white"
+                        />
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1">Nama Kurir / Ekspedisi *</label>
+              <input
+                type="text"
+                required
+                value={manualTrackCarrier}
+                onChange={(e) => setManualTrackCarrier(e.target.value)}
+                placeholder="Cth: JNE Trucking (JTR), Indah Cargo, Lalamove"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1">Nomor Resi / Kode Pengiriman *</label>
+              <input
+                type="text"
+                required
+                value={manualTrackNumber}
+                onChange={(e) => setManualTrackNumber(e.target.value)}
+                placeholder="Cth: JTR1234567890"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-gray-700 mb-1">Catatan Pengiriman (Opsional)</label>
+              <input
+                type="text"
+                value={manualTrackNotes}
+                onChange={(e) => setManualTrackNotes(e.target.value)}
+                placeholder="Cth: Dikirim 4 karung via JNE Trucking Malang"
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div className="flex gap-2 pt-2 border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => setManualTrackOpen(false)}
+                disabled={manualTrackSubmitting}
+                className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-lg"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={manualTrackSubmitting}
+                className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg disabled:opacity-50"
+              >
+                {manualTrackSubmitting ? 'Menyimpan...' : 'Simpan Resi & Kirim (SHIPPED)'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    )}
     </>
   );
 }

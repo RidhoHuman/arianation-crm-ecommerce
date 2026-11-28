@@ -74,7 +74,6 @@ export default function SablonCartDrawer({ isOpen, onClose, onCheckoutSuccess, o
   };
 
   const totalAmount = drafts.reduce((sum, draft) => sum + parseFloat(draft.estimatedPrice || 0), 0);
-  const downPaymentAmount = Math.ceil(totalAmount * 0.3);
 
   return (
     <AnimatePresence>
@@ -149,7 +148,7 @@ export default function SablonCartDrawer({ isOpen, onClose, onCheckoutSuccess, o
                         <div>
                           <div className="flex justify-between items-start">
                             <h3 className="text-sm font-bold text-aria-charcoal dark:text-white line-clamp-1 pr-2">
-                              {draft.productTypeForSablon || 'Custom Product'}
+                              {draft.productName || draft.productTypeForSablon || 'Custom Product'}
                             </h3>
                             <button 
                               onClick={() => handleDelete(draft.id)}
@@ -161,7 +160,15 @@ export default function SablonCartDrawer({ isOpen, onClose, onCheckoutSuccess, o
                           </div>
                           <div className="text-[10px] text-gray-500 mt-1 space-y-1">
                             <p className="font-semibold">{draft.colorPreferences || '-'} | Qty: {draft.quantity}</p>
-                            <p>{draft.printTechnique || '-'} ({draft.numberOfColors || 1} Warna) - {draft.printPosition || '-'}</p>
+                            <p>
+                              {draft.printTechnique || '-'}
+                              {draft.printSize && draft.printSize !== 'Proporsional'
+                                ? ` • ${draft.printSize}`
+                                : draft.numberOfColors > 1
+                                ? ` (${draft.numberOfColors} Warna)`
+                                : ''}
+                              {draft.printPosition ? ` - ${draft.printPosition}` : ''}
+                            </p>
                             {draft.designTitle && <p className="italic">"{draft.designTitle}"</p>}
                             <p className="text-sm font-black mt-2 text-black dark:text-white">
                               Rp {parseFloat(draft.estimatedPrice || 0).toLocaleString('id-ID')}

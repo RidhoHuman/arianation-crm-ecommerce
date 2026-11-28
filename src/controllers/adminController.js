@@ -599,33 +599,42 @@ const getOrderDetail = async (req, res, next) => {
       };
     });
 
-    // Get payment info
-    const payment = await knex('payment').where('orderId', id).first();
+    // Get payment info (all payments + latest payment + totalPaid)
+    const payments = await knex('payment').where('orderId', id).orderBy('createdAt', 'desc');
+    const payment = payments.find((p) => p.status === 'COMPLETED') || payments[0] || null;
+    const totalPaid = payments
+      .filter((p) => p.status === 'COMPLETED')
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
     // Get tracking info
     const tracking = await knex('orderTracking').where('orderId', id).first();
 
-    // Get design requests
+    // Get design requests (joined with product to use real weight_gram from DB)
     const designRequests = await knex('designRequest')
+      .leftJoin('product', 'designRequest.productTypeForSablon', 'product.id')
       .select(
-        'id',
-        'designTitle',
-        'mockupPreviewUrl',
-        'designFileUrl',
-        'status',
-        'createdAt',
-        'updatedAt',
-        'printTechnique',
-        'printPosition',
-        'printSize',
-        'colorPreferences',
-        'sizeBreakdown',
-        'quantity',
-        'productTypeForSablon',
-        'estimatedPrice',
-        'deadline'
+        'designRequest.id',
+        'designRequest.designTitle',
+        'designRequest.mockupPreviewUrl',
+        'designRequest.designFileUrl',
+        'designRequest.status',
+        'designRequest.createdAt',
+        'designRequest.updatedAt',
+        'designRequest.printTechnique',
+        'designRequest.numberOfColors',
+        'designRequest.printPosition',
+        'designRequest.printSize',
+        'designRequest.colorPreferences',
+        'designRequest.sizeBreakdown',
+        'designRequest.quantity',
+        'designRequest.productTypeForSablon',
+        'designRequest.estimatedPrice',
+        'designRequest.deadline',
+        'product.productName as productName',
+        'product.price as baseProductPrice',
+        'product.weight_gram as productWeightGram'
       )
-      .where('orderId', id);
+      .where('designRequest.orderId', id);
 
     // Hitung berat paket otomatis sesuai rumus (Berat Produk x Qty + Buffer Kemasan Dinamis 50g/250g)
     let totalItemsQty = 0;
@@ -648,12 +657,14 @@ const getOrderDetail = async (req, res, next) => {
           } catch (e) {}
         }
         totalItemsQty += qty;
-        const unitW = resolveFallbackWeight('', dr.productTypeForSablon || dr.designTitle);
+        const unitW =
+          Number(dr.productWeightGram) ||
+          resolveFallbackWeight('', dr.productName || dr.productTypeForSablon || dr.designTitle);
         itemsBaseWeight += unitW * qty;
       }
     }
-    const packagingBuffer = totalItemsQty > 0 ? (totalItemsQty < 3 ? 50 : 250) : 0;
-    const calculatedWeight = Number(order.actualWeight) || itemsBaseWeight + packagingBuffer || 250;
+    const packagingBuffer = totalItemsQty > 0 ? 50 : 0;
+    const calculatedWeight = Number(order.actualWeight) || itemsBaseWeight + packagingBuffer || 50;
 
     // Get order status history for cancellation reasons
     const statusHistory = await knex('orderStatusHistory')
@@ -691,6 +702,8 @@ const getOrderDetail = async (req, res, next) => {
         customer,
         items,
         payment,
+        payments,
+        totalPaid,
         tracking,
         designRequests,
         statusHistory,
@@ -758,35 +771,116 @@ const updateOrderStatus = async (req, res, next) => {
 const updateOrderTracking = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { carrier, trackingNumber, currentLocation, estimatedDeliveryDate, status, notes } =
-      req.body;
-
-    const order = await knex('order').select('id').where('id', id).first();
-    if (!order) throw new NotFoundError('Order not found');
-
-    const updatedTracking = await orderFulfillmentService.updateOrderTracking(id, {
+    const {
       carrier,
       trackingNumber,
       currentLocation,
       estimatedDeliveryDate,
       status,
       notes,
+      markAsShipped,
+      shippingPaymentMode, // 'ALREADY_PAID' | 'DFOD' | 'MANUAL_TRANSFER'
+      shippingCost,
+      shippingBankName,
+      shippingReceiptUrl,
+    } = req.body;
+
+    const order = await knex('order')
+      .select('id', 'status', 'shippingCost', 'shippingPaymentStatus')
+      .where('id', id)
+      .first();
+    if (!order) throw new NotFoundError('Order not found');
+
+    // Jika ongkir dibayar transfer terpisah ke toko, wajib lampirkan nominal & foto bukti transfer ongkir
+    const now = new Date();
+    let finalNotes = notes ? String(notes).trim() : '';
+
+    if (shippingPaymentMode === 'MANUAL_TRANSFER') {
+      const shipAmount = Math.round(Number(shippingCost || 0));
+      if (!shipAmount || shipAmount <= 0) {
+        throw new ValidationError('Nominal ongkos kirim harus lebih dari Rp 0.');
+      }
+      if (!shippingReceiptUrl || !String(shippingReceiptUrl).trim()) {
+        throw new ValidationError('Foto bukti transfer ongkir wajib diunggah.');
+      }
+
+      const shipPaymentId = require('cuid')();
+      const shipTxnId = `SHIP-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      await knex('payment').insert({
+        id: shipPaymentId,
+        orderId: id,
+        transactionId: shipTxnId,
+        paymentDate: now,
+        amount: shipAmount,
+        method: 'BANK_TRANSFER',
+        paymentType: 'SHIPPING',
+        status: 'COMPLETED',
+        bankName: shippingBankName ? String(shippingBankName).trim() : 'Transfer Ongkir',
+        receiptUrl: String(shippingReceiptUrl).trim(),
+        verifiedBy: req.user.id,
+        verifiedAt: now,
+        notes: `Pembayaran ongkir manual (${carrier || 'Ekspedisi'})`,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await knex('order')
+        .where('id', id)
+        .update({
+          shippingCost: shipAmount,
+          shippingPaymentStatus: 'PAID',
+          updatedAt: now,
+        });
+
+      finalNotes = `${finalNotes ? `${finalNotes} | ` : ''}Ongkir Rp ${shipAmount.toLocaleString('id-ID')} lunas via transfer (${shippingBankName || 'Bank'})`;
+    } else if (shippingPaymentMode === 'DFOD') {
+      finalNotes = `${finalNotes ? `${finalNotes} | ` : ''}Ongkir Bayar di Tujuan (DFOD ke kurir)`;
+    }
+
+    const updatedTracking = await orderFulfillmentService.updateOrderTracking(id, {
+      carrier,
+      trackingNumber,
+      currentLocation,
+      estimatedDeliveryDate,
+      status: status || (markAsShipped ? 'SHIPPED' : undefined),
+      notes: finalNotes || undefined,
     });
+
+    // Sinkronkan kurir & nomor resi ke tabel order agar tampil di halaman tracking & detail
+    const orderPatch = { updatedAt: now };
+    if (carrier) orderPatch.shippingCourier = String(carrier).trim();
+    if (trackingNumber) orderPatch.trackingNumber = String(trackingNumber).trim();
+    if (Object.keys(orderPatch).length > 1) {
+      await knex('order').where('id', id).update(orderPatch);
+    }
+
+    // Jika diminta langsung ubah ke SHIPPED saat READY_TO_SHIP
+    if (markAsShipped && ['READY_TO_SHIP', 'READY_FOR_DELIVERY'].includes(order.status) && trackingNumber) {
+      await orderFulfillmentService.updateOrderStatus(
+        id,
+        'SHIPPED',
+        req.user.id,
+        `Resi pengiriman manual diinput (${carrier || 'Ekspedisi'} - ${trackingNumber})${finalNotes ? ` • ${finalNotes}` : ''}`
+      );
+    }
 
     await knex('auditLog')
       .insert({
         id: require('cuid')(),
         userId: req.user.id,
         orderId: id,
-        action: 'ORDER_TRACKING_UPDATED',
+        action:
+          shippingPaymentMode === 'MANUAL_TRANSFER'
+            ? `MANUAL_SHIPPING_PAID_RP_${Math.round(Number(shippingCost || 0))}_AND_SHIPPED`
+            : 'ORDER_TRACKING_UPDATED',
         ipAddress: req.ip,
         userAgent: req.get('User-Agent'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: now,
+        updatedAt: now,
       })
       .catch(() => {});
 
-    return sendSuccess(res, updatedTracking, 'Order tracking updated successfully');
+    return sendSuccess(res, updatedTracking, 'Resi & info pengiriman berhasil diperbarui');
   } catch (error) {
     next(error);
   }
@@ -964,12 +1058,61 @@ const getDesignRequestDetail = async (req, res, next) => {
 const updateDesignRequestStatus = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { status, comments, estimatedPrice, hppPrice, mockupPreviewUrl } = req.body;
+    const { status, comments, estimatedPrice, hppPrice, mockupPreviewUrl, deadline } = req.body;
 
     if (!status) throw new ValidationError('Status is required');
 
     const request = await designRequestService.findById(id);
     if (!request) throw new NotFoundError('Design request not found');
+
+    // STRICT GUARD: Kunci perubahan Review Desain jika pesanan induk sudah dibayar (DP/Lunas)
+    // atau sudah masuk tahap produksi/pengiriman/selesai/dibatalkan.
+    if (request.orderId) {
+      const [parentOrder, completedPayment] = await Promise.all([
+        knex('order').where('id', request.orderId).first(),
+        knex('payment')
+          .where({ orderId: request.orderId, status: 'COMPLETED' })
+          .first(),
+      ]);
+
+      const lockedStatuses = designRequestService.LOCKED_ORDER_STATUSES || [
+        'PAID_WAITING_APPROVAL',
+        'PROCESSING',
+        'IN_PRODUCTION',
+        'WAITING_FINAL_PAYMENT',
+        'READY_TO_SHIP',
+        'SHIPPED',
+        'DELIVERED',
+        'COMPLETED',
+        'REFUND_REQUESTED',
+        'REFUNDED',
+        'RETURNED',
+        'CANCELLED',
+      ];
+
+      const isOrderLocked =
+        Boolean(completedPayment) ||
+        Boolean(parentOrder && lockedStatuses.includes(parentOrder.status));
+
+      if (isOrderLocked) {
+        // Catat percobaan perubahan ilegal ke auditLog untuk pengawasan Owner
+        await knex('auditLog')
+          .insert({
+            id: require('cuid')(),
+            userId: req.user.id,
+            action: `BLOCKED_DESIGN_MODIFY_${status}_ORDER_${parentOrder?.status || 'PAID'}`,
+            ipAddress: req.ip,
+            userAgent: req.get('User-Agent'),
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .catch(() => {});
+
+        throw new BadRequestError(
+          `Desain terkunci! Pesanan ini sudah dibayar (DP/Lunas) atau berada pada tahap ${parentOrder?.status || 'PAID'}. Perubahan harga, upload final, atau pembatalan tidak dapat dilakukan dari halaman Review Desain.`
+        );
+      }
+    }
 
     const updated = await designRequestService.updateStatus(id, status);
 
@@ -980,25 +1123,46 @@ const updateDesignRequestStatus = async (req, res, next) => {
         .update({ rejectReason: comments });
     }
 
-    // Update mockup if admin provides a final override
-    if (mockupPreviewUrl && status === 'APPROVED') {
-      await require('../config/knex')('designRequest').where({ id }).update({ mockupPreviewUrl });
+    // Update mockup, final price, and agreed deadline if admin provides overrides on APPROVE
+    if (status === 'APPROVED') {
+      const approveUpdates = {};
+      if (mockupPreviewUrl) approveUpdates.mockupPreviewUrl = mockupPreviewUrl;
+      if (estimatedPrice !== undefined && estimatedPrice !== null && estimatedPrice !== '') {
+        approveUpdates.estimatedPrice = parseInt(estimatedPrice, 10);
+      }
+      if (deadline) {
+        approveUpdates.deadline = new Date(deadline);
+      }
+      if (Object.keys(approveUpdates).length > 0) {
+        await require('../config/knex')('designRequest')
+          .where({ id })
+          .update(approveUpdates)
+          .catch(() => {});
+      }
     }
 
     // Save feedback if provided
-    let fullComment = comments || '';
-    if (estimatedPrice) {
-      fullComment += `\n\nEstimasi Biaya: Rp ${parseInt(estimatedPrice).toLocaleString('id-ID')}`;
-    }
-
-    if (hppPrice && estimatedPrice) {
-      // Save to DB but DO NOT append to fullComment to avoid leaking sensitive data to the customer
-      await require('../config/knex')('designRequest')
-        .where({ id })
-        .update({
-          estimatedPrice: parseInt(estimatedPrice),
-        })
-        .catch(() => {});
+    let fullComment = comments ? comments.trim() : '';
+    if (status === 'APPROVED' && estimatedPrice !== undefined && estimatedPrice !== null && estimatedPrice !== '') {
+      const prevPrice = Math.round(Number(request.estimatedPrice || 0));
+      const finalPriceNum = parseInt(estimatedPrice, 10);
+      const diff = finalPriceNum - prevPrice;
+      const lines = [];
+      if (fullComment) lines.push(`Catatan Admin: ${fullComment}`);
+      if (prevPrice > 0 && diff !== 0) {
+        lines.push(`Estimasi Awal Sistem: Rp ${prevPrice.toLocaleString('id-ID')}`);
+        lines.push(`Penyesuaian Harga: ${diff > 0 ? '+' : '-'}Rp ${Math.abs(diff).toLocaleString('id-ID')}`);
+      }
+      lines.push(`Harga Penawaran Final: Rp ${finalPriceNum.toLocaleString('id-ID')}`);
+      if (deadline) {
+        const formattedDeadline = new Date(deadline).toLocaleDateString('id-ID', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        });
+        lines.push(`Target Selesai Disepakati: ${formattedDeadline}`);
+      }
+      fullComment = lines.join('\n');
     }
 
     if (fullComment) {
@@ -1022,20 +1186,25 @@ const updateDesignRequestStatus = async (req, res, next) => {
       );
 
       if (allProcessed) {
-        // Calculate new total amount for the order based ONLY on APPROVED designs
-        const newTotalAmount = siblings
-          .filter((req) => req.status === 'APPROVED')
-          .reduce((sum, req) => {
-            const estPrice = parseFloat(req.estimatedPrice) || 0;
-            return sum + estPrice;
-          }, 0);
+        const approvedSiblings = siblings.filter((s) => s.status === 'APPROVED');
 
-        // Update the parent order
-        await knex('order').where('id', request.orderId).update({
-          totalAmount: newTotalAmount,
-          status: 'CONFIRMED',
-          updatedAt: new Date(),
-        });
+        // Calculate new total amount for the order based ONLY on APPROVED designs
+        const newTotalAmount = approvedSiblings.reduce((sum, s) => {
+          const estPrice = parseFloat(s.estimatedPrice) || 0;
+          return sum + estPrice;
+        }, 0);
+
+        // Hanya ubah status order induk jika belum dibayar dan masih PENDING/CONFIRMED
+        const nextOrderStatus = approvedSiblings.length > 0 ? 'CONFIRMED' : 'CANCELLED';
+
+        await knex('order')
+          .where('id', request.orderId)
+          .whereIn('status', ['PENDING', 'CONFIRMED'])
+          .update({
+            totalAmount: newTotalAmount,
+            status: nextOrderStatus,
+            updatedAt: new Date(),
+          });
       }
     }
 
@@ -1759,6 +1928,138 @@ const completePickup = async (req, res, next) => {
   }
 };
 
+// Catat pembayaran transfer bank manual (wajib bukti transfer) untuk pesanan partai besar / transfer langsung
+const recordManualBankPayment = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const {
+      paymentType = 'FULL',
+      amount,
+      bankName,
+      receiptUrl,
+      notes,
+      deliveryType,
+      shippingCourier,
+      shippingCost,
+    } = req.body;
+
+    if (!receiptUrl || !String(receiptUrl).trim()) {
+      throw new ValidationError(
+        'Foto bukti transfer wajib diunggah sebelum memproses pesanan ke produksi/pengiriman.'
+      );
+    }
+
+    const numericAmount = Math.round(Number(amount || 0));
+    if (!numericAmount || numericAmount <= 0) {
+      throw new ValidationError('Nominal pembayaran transfer harus lebih dari Rp 0.');
+    }
+
+    const normalizedType = ['DP', 'FULL', 'FINAL'].includes(String(paymentType).toUpperCase())
+      ? String(paymentType).toUpperCase()
+      : 'FULL';
+
+    const order = await knex('order').where('id', id).first();
+    if (!order) throw new NotFoundError('Pesanan tidak ditemukan');
+
+    if (!['PENDING', 'CONFIRMED', 'WAITING_FINAL_PAYMENT'].includes(order.status)) {
+      throw new BadRequestError(
+        `Tidak dapat mencatat transfer manual pada pesanan dengan status ${order.status}.`
+      );
+    }
+
+    const isSablon =
+      (order.orderNumber && order.orderNumber.startsWith('SAB-')) ||
+      Boolean(await knex('designRequest').where('orderId', id).first());
+
+    const now = new Date();
+    const paymentId = require('cuid')();
+    const manualTxnId = `MANUAL-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    await knex('payment').insert({
+      id: paymentId,
+      orderId: id,
+      transactionId: manualTxnId,
+      paymentDate: now,
+      amount: numericAmount,
+      method: 'BANK_TRANSFER',
+      paymentType: normalizedType,
+      status: 'COMPLETED',
+      bankName: bankName ? String(bankName).trim() : 'Transfer Rekening Manual',
+      receiptUrl: String(receiptUrl).trim(),
+      verifiedBy: req.user.id,
+      verifiedAt: now,
+      notes: notes ? String(notes).trim() : null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // Update metadata pembayaran & metode pengiriman di order
+    const orderUpdates = {
+      paymentMethod: 'BANK_TRANSFER',
+      updatedAt: now,
+    };
+    if (deliveryType && ['SHIPPING', 'PICKUP'].includes(String(deliveryType).toUpperCase())) {
+      orderUpdates.deliveryType = String(deliveryType).toUpperCase();
+      if (orderUpdates.deliveryType === 'PICKUP') {
+        orderUpdates.shippingCourier = 'Ambil di Toko';
+        orderUpdates.shippingCost = 0;
+      }
+    }
+    if (shippingCourier && orderUpdates.deliveryType !== 'PICKUP') {
+      orderUpdates.shippingCourier = String(shippingCourier).trim();
+    }
+    if (shippingCost !== undefined && shippingCost !== '' && orderUpdates.deliveryType !== 'PICKUP') {
+      orderUpdates.shippingCost = Math.max(0, Math.round(Number(shippingCost) || 0));
+    }
+    if (normalizedType === 'DP') {
+      orderUpdates.paymentOption = 'DP';
+      orderUpdates.productPaymentStatus = 'DP_PAID';
+    } else {
+      orderUpdates.paymentOption = 'LUNAS';
+      orderUpdates.productPaymentStatus = 'FULLY_PAID';
+      orderUpdates.shippingPaymentStatus = 'PAID';
+    }
+    await knex('order').where('id', id).update(orderUpdates);
+
+    // Tentukan status tujuan otomatis
+    let nextStatus = isSablon ? 'IN_PRODUCTION' : 'PROCESSING';
+    if (order.status === 'WAITING_FINAL_PAYMENT' || normalizedType === 'FINAL') {
+      nextStatus = 'READY_TO_SHIP';
+    }
+
+    const reasonText = `Transfer bank manual (${normalizedType}) sebesar Rp ${numericAmount.toLocaleString('id-ID')} via ${bankName || 'Rekening Usaha'} telah diverifikasi dengan bukti transfer.${notes ? ` Catatan: ${notes}` : ''}`;
+
+    const updatedOrder = await orderFulfillmentService.updateOrderStatus(
+      id,
+      nextStatus,
+      req.user.id,
+      reasonText
+    );
+
+    // Catat Audit Log permanen untuk pengawasan Owner
+    await knex('auditLog')
+      .insert({
+        id: require('cuid')(),
+        userId: req.user.id,
+        orderId: id,
+        action: `MANUAL_BANK_TRANSFER_${normalizedType}_RP_${numericAmount}_TO_${nextStatus}`,
+        ipAddress: req.ip,
+        userAgent: req.get('User-Agent'),
+        createdAt: now,
+        updatedAt: now,
+      })
+      .catch(() => {});
+
+    return sendSuccess(
+      res,
+      { order: updatedOrder, paymentId },
+      `Pembayaran transfer manual berhasil dicatat & status pesanan diubah ke ${nextStatus}.`
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getDashboard,
   getProducts,
@@ -1787,4 +2088,5 @@ module.exports = {
   toggleCourier,
   requestPickup,
   completePickup,
+  recordManualBankPayment,
 };

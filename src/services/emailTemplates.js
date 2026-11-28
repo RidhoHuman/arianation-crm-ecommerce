@@ -8,7 +8,7 @@ function formatCurrency(value) {
   return currencyFormatter.format(Number(value || 0));
 }
 
-function buildBaseTemplate({ title, message, orderNumber, customerName, ctaText, ctaUrl }) {
+function buildBaseTemplate({ title, message, warningBox, orderNumber, customerName, ctaText, ctaUrl }) {
   const safeTitle = title || 'Pemberitahuan Order';
   const safeMessage = message || '';
   const orderLabel = orderNumber ? `Order #${orderNumber}` : 'Order Arianation';
@@ -19,6 +19,7 @@ function buildBaseTemplate({ title, message, orderNumber, customerName, ctaText,
     '',
     safeTitle,
     safeMessage,
+    warningBox ? `\n[PENTING - WAJIB VIDEO UNBOXING]\n${warningBox}` : null,
     orderNumber ? `Nomor order: ${orderNumber}` : null,
     ctaUrl ? `Tautan: ${ctaUrl}` : null,
     '',
@@ -37,6 +38,14 @@ function buildBaseTemplate({ title, message, orderNumber, customerName, ctaText,
       </div>
       <p style="margin: 0 0 16px;">Halo ${greetingName},</p>
       <p style="margin: 0 0 16px;">${safeMessage}</p>
+      ${
+        warningBox
+          ? `<div style="margin: 18px 0; padding: 14px 16px; background: #fffbeb; border: 1px solid #f59e0b; border-radius: 10px; color: #78350f; font-size: 13px;">
+              <strong style="display: block; margin-bottom: 4px; text-transform: uppercase; letter-spacing: .04em;">⚠️ Penting — Wajib Dokumentasi Unboxing</strong>
+              ${warningBox}
+            </div>`
+          : ''
+      }
       ${ctaUrl ? `<p style="margin: 24px 0;"><a href="${ctaUrl}" style="background:#111827;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;display:inline-block;">${ctaText || 'Lihat Detail'}</a></p>` : ''}
       <p style="margin: 24px 0 0; color: #6b7280;">Terima kasih,<br/>Tim Arianation</p>
     </div>
@@ -83,16 +92,21 @@ function renderOrderNotificationEmail({ notification, customer, order }) {
       return buildBaseTemplate({
         title: 'Pesanan Telah Dikirim',
         message: 'Pesanan Anda sudah dikirim. Silakan cek status pengiriman secara berkala.',
+        warningBox:
+          'Saat paket tiba nanti, jangan lupa merekam <strong>video unboxing (tanpa jeda dari kondisi paket masih tersegel)</strong> serta mengambil <strong>foto</strong> apabila terdapat kerusakan/ketidaksesuaian barang. Tanpa adanya dokumentasi unboxing yang valid, pihak produsen (Arianation) tidak bertanggung jawab atas klaim kerusakan atau kekurangan barang.',
         orderNumber,
         customerName,
       });
     case 'DELIVERED':
       const isPickup = order?.deliveryType === 'PICKUP';
       return buildBaseTemplate({
-        title: isPickup ? 'Pesanan Telah Diambil' : 'Pesanan Telah Diterima',
+        title: isPickup ? 'Pesanan Telah Diambil' : 'Pesanan Telah Tiba di Tujuan',
         message: isPickup
           ? 'Terima kasih telah berkunjung dan mengambil pesanan Anda di Arianation!'
-          : 'Pesanan Anda telah diterima. Terima kasih telah berbelanja di Arianation.',
+          : 'Pesanan Anda telah sampai di tujuan. Silakan periksa kondisi barang sebelum menekan tombol Pesanan Diterima.',
+        warningBox: isPickup
+          ? null
+          : 'Sebelum membuka paket, harap selalu merekam <strong>video unboxing (tanpa jeda dari kondisi paket masih tersegel)</strong> beserta <strong>foto kerusakan</strong> jika ditemukan kendala. Tanpa adanya dokumentasi unboxing, pihak produsen (Arianation) tidak bertanggung jawab atas klaim kerusakan/retur.',
         orderNumber,
         customerName,
       });

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import api from '../services/api';
+import { computeOrderFinancials, computeSablonItemBreakdown } from '../utils/orderTotals';
 
 export default function InvoicePage() {
   const { id } = useParams();
@@ -74,16 +75,13 @@ export default function InvoicePage() {
       .join(', ');
   }
 
-  const itemsSubtotal =
-    items?.reduce((sum, item) => sum + Number(item.subtotal || (item.unitPrice || 0) * (item.quantity || 1)), 0) || 0;
-  const tierDisc = Number(order.tierDiscountAmount || 0);
-  const voucherDisc = Number(order.voucherDiscountAmount || 0);
-  const shippingCost = Number(order.shippingCost || 0);
-  const grandTotal = Number(order.totalPrice || order.totalAmount || 0);
-  const isSablonOrder = !!(order.designRequest || (order.designRequests && order.designRequests.length > 0));
-  const pointsDisc = !isSablonOrder
-    ? Math.max(0, itemsSubtotal - tierDisc - voucherDisc + shippingCost - grandTotal)
-    : 0;
+  const fin = computeOrderFinancials(order);
+  const itemsSubtotal = fin.subtotal;
+  const tierDisc = fin.tierDisc;
+  const voucherDisc = fin.voucherDisc;
+  const shippingCost = fin.shippingCost;
+  const grandTotal = fin.grandTotal;
+  const pointsDisc = fin.pointsDisc;
 
   return (
     <div className="bg-white text-black font-sans min-h-screen p-8 max-w-4xl mx-auto">
@@ -225,6 +223,77 @@ export default function InvoicePage() {
                 </tr>
               );
             })
+          ) : order.designRequests?.length > 0 ? (
+            order.designRequests.map((dr, index) => {
+              const drQty = Number(dr.quantity) || 1;
+              const drTotal = Number(dr.estimatedPrice) || 0;
+              const br = computeSablonItemBreakdown(dr);
+              const drUnit = br ? br.unitTotal : Math.round(drTotal / drQty);
+              const drImg = dr.mockupPreviewUrl || dr.designFileUrl;
+              return (
+                <tr key={dr.id || index} className="border-b border-gray-200">
+                  <td className="py-4 px-2 flex items-start gap-3">
+                    {drImg && (
+                      <img
+                        src={drImg}
+                        alt={dr.designTitle}
+                        className="w-12 h-12 object-cover rounded border border-gray-100"
+                      />
+                    )}
+                    <div>
+                      <p className="font-semibold text-sm">
+                        Custom Sablon — {dr.designTitle} ({dr.productName || dr.productTypeForSablon || 'Custom'})
+                      </p>
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        Teknik: {dr.printTechnique || '-'}
+                        {dr.numberOfColors ? ` (${dr.numberOfColors} Warna)` : ''} | Posisi: {dr.printPosition || '-'} | Ukuran Cetak: {dr.printSize || '-'}
+                      </p>
+                      {(dr.colorPreferences || dr.sizeBreakdown) && (
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          {dr.colorPreferences && `Warna: ${dr.colorPreferences} `}
+                          {dr.sizeBreakdown && `| Rincian: ${dr.sizeBreakdown}`}
+                        </p>
+                      )}
+                      {dr.deadline && (
+                        <p className="text-xs text-gray-600 mt-0.5 font-medium">
+                          Target Selesai: {new Date(dr.deadline).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
+                        </p>
+                      )}
+                      {br && br.hasBreakdown && (
+                        <div className="mt-2 p-2 bg-gray-50 border border-gray-200 rounded text-[11px] text-gray-700 space-y-0.5">
+                          <div className="flex justify-between gap-4">
+                            <span>• Bahan Dasar ({dr.productName || 'Produk'}): Rp {br.baseUnit.toLocaleString('id-ID')}/pcs × {br.qty}</span>
+                            <span className="font-medium">Rp {br.baseSubtotal.toLocaleString('id-ID')}</span>
+                          </div>
+                          <div className="flex justify-between gap-4">
+                            <span>
+                              • Jasa Sablon ({dr.printTechnique || 'Custom'}
+                              {dr.numberOfColors ? ` - ${dr.numberOfColors} Warna` : ''}): Rp {br.sablonUnit.toLocaleString('id-ID')}/pcs × {br.qty}
+                            </span>
+                            <span className="font-medium">Rp {br.sablonSubtotal.toLocaleString('id-ID')}</span>
+                          </div>
+                        </div>
+                      )}
+                      {dr.adminReviewNote && (
+                        <div className="mt-2 p-2.5 bg-gray-50 border border-gray-200 rounded text-[11px] text-gray-700 whitespace-pre-line leading-relaxed">
+                          <span className="font-bold uppercase tracking-wider text-[10px] text-gray-800 block mb-0.5">
+                            Rincian & Catatan Review Admin:
+                          </span>
+                          {dr.adminReviewNote}
+                        </div>
+                      )}
+                    </div>
+                  </td>
+                  <td className="py-4 px-2 text-center text-sm align-top">{drQty}</td>
+                  <td className="py-4 px-2 text-right text-sm align-top">
+                    Rp {drUnit.toLocaleString('id-ID')}
+                  </td>
+                  <td className="py-4 px-2 text-right text-sm font-semibold align-top">
+                    Rp {drTotal.toLocaleString('id-ID')}
+                  </td>
+                </tr>
+              );
+            })
           ) : (
             <tr>
               <td colSpan="4" className="py-4 text-center text-gray-500 text-sm">
@@ -234,6 +303,26 @@ export default function InvoicePage() {
           )}
         </tbody>
       </table>
+
+      {/* Catatan Review & Penyesuaian Admin jika order sablon juga memiliki orderItems */}
+      {items?.length > 0 && order.designRequests?.some((dr) => dr.adminReviewNote) && (
+        <div className="mb-8 p-4 bg-gray-50 border border-gray-200 rounded-lg">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700 mb-2">
+            Rincian & Catatan Penyesuaian Review Admin (Custom Sablon)
+          </h3>
+          <div className="space-y-2">
+            {order.designRequests
+              .filter((dr) => dr.adminReviewNote)
+              .map((dr) => (
+                <div key={dr.id} className="text-xs text-gray-700 whitespace-pre-line leading-relaxed">
+                  <strong className="text-gray-900">{dr.designTitle}:</strong>
+                  {'\n'}
+                  {dr.adminReviewNote}
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
 
       {/* Total Calculation */}
       <div className="flex justify-end mb-12">
@@ -258,7 +347,7 @@ export default function InvoicePage() {
           )}
           {pointsDisc > 0 && (
             <div className="flex justify-between py-2 border-b border-gray-200 text-sm text-red-700">
-              <span>Diskon Aria Points</span>
+              <span>Diskon Aria Points{fin.pointsDiscPercent > 0 ? ` (${fin.pointsDiscPercent}%)` : ''}</span>
               <span className="font-semibold">- Rp {pointsDisc.toLocaleString('id-ID')}</span>
             </div>
           )}
@@ -274,6 +363,20 @@ export default function InvoicePage() {
             <span className="font-bold uppercase tracking-wider text-sm">TOTAL KESELURUHAN</span>
             <span className="font-bold text-xl">Rp {grandTotal.toLocaleString('id-ID')}</span>
           </div>
+          {fin.isSablon && fin.totalPaid > 0 && (
+            <div className="mt-2 pt-2 space-y-1 text-xs border-b border-gray-200 pb-2">
+              <div className="flex justify-between text-emerald-700 font-semibold">
+                <span>{fin.isDpPayment && fin.remainingBalance > 0 ? 'Telah Dibayar (DP)' : 'Total Dibayarkan'}</span>
+                <span>Rp {fin.totalPaid.toLocaleString('id-ID')}</span>
+              </div>
+              {fin.remainingBalance > 0 && (
+                <div className="flex justify-between text-red-700 font-bold">
+                  <span>Sisa Pelunasan</span>
+                  <span>Rp {fin.remainingBalance.toLocaleString('id-ID')}</span>
+                </div>
+              )}
+            </div>
+          )}
           <p className="text-xs text-right mt-2 text-gray-500 uppercase tracking-wider">
             Metode Pembayaran: {order.paymentMethod || 'XENDIT'}
           </p>

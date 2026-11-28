@@ -120,11 +120,13 @@ const imageFileFilter = (req, file, cb) => {
 };
 
 const designFileFilter = (req, file, cb) => {
-  // Allow PNG, JPG, JPEG, PDF, AI, CDR, SVG, PSD
+  // Allow PNG, JPG, JPEG, JFIF, WEBP, PDF, AI, CDR, SVG, PSD, ZIP
   const allowedExtensions = [
     '.png',
     '.jpg',
     '.jpeg',
+    '.jfif',
+    '.webp',
     '.pdf',
     '.ai',
     '.cdr',

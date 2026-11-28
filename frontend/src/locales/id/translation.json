@@ -285,7 +285,7 @@
     "sablonDesc": "Pesanan Sablon Anda telah selesai diproduksi. Silakan pilih metode pengiriman (Ambil di Toko / Kurir) dan lakukan pelunasan untuk melanjutkan pengiriman.",
     "payRemaining": "Lanjutkan Pelunasan",
     "reviewSent": "✓ Ulasan Terkirim",
-    "leaveReview": "Beri Ulasan (+500 Poin)"
+    "leaveReview": "Beri Ulasan (+{{points}} Poin)"
   },
   "account": {
     "pageTitle": "Akun Saya",

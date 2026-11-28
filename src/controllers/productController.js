@@ -138,6 +138,7 @@ const getAllProducts = async (req, res, next) => {
           'product.categoryId',
           'product.productName',
           'product.description',
+          'product.descriptionEn',
           'product.price',
           'product.stockQuantity',
           'product.productType',

@@ -11,6 +11,8 @@
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",
     "axios": "^1.17.0",
+    "baseline-browser-mapping": "^2.11.39",
+    "caniuse-lite": "^1.0.30001827",
     "clsx": "^2.1.1",
     "compression": "^1.8.1",
     "date-fns": "^4.4.0",

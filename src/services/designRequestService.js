@@ -1,7 +1,25 @@
 // src/services/designRequestService.js
 const knex = require('../config/knex');
 
+// Status order yang mengunci Review Desain agar tidak bisa diubah/dibatalkan lagi
+const LOCKED_ORDER_STATUSES = [
+  'PAID_WAITING_APPROVAL',
+  'PROCESSING',
+  'IN_PRODUCTION',
+  'WAITING_FINAL_PAYMENT',
+  'READY_TO_SHIP',
+  'SHIPPED',
+  'DELIVERED',
+  'COMPLETED',
+  'REFUND_REQUESTED',
+  'REFUNDED',
+  'RETURNED',
+  'CANCELLED',
+];
+
 const designRequestService = {
+  LOCKED_ORDER_STATUSES,
+
   // Ambil semua design request dengan filter dan pagination
   async findMany({ page = 1, limit = 10, userId, status } = {}) {
     const skip = (page - 1) * limit;
@@ -39,17 +57,39 @@ const designRequestService = {
         'designRequest.sizeBreakdown',
         'designRequest.picName',
         'designRequest.whatsappNumber',
+        'designRequest.deadline',
         'designRequest.createdAt',
         'designRequest.updatedAt',
         'user.fullName as customerName',
         'user.email as customerEmail',
-        'order.status as orderStatus'
+        'order.orderNumber as orderNumber',
+        'order.status as orderStatus',
+        knex.raw(
+          "EXISTS(SELECT 1 FROM payment WHERE payment.orderId = designRequest.orderId AND payment.status = 'COMPLETED') as hasCompletedPayment"
+        ),
+        knex.raw(
+          "COALESCE((SELECT SUM(amount) FROM payment WHERE payment.orderId = designRequest.orderId AND payment.status = 'COMPLETED'), 0) as totalPaid"
+        )
       )
       .orderBy('designRequest.createdAt', 'desc')
       .limit(limit)
       .offset(skip);
 
-    return requests;
+    return requests.map((req) => {
+      const hasCompletedPayment = Boolean(req.hasCompletedPayment);
+      const totalPaid = Number(req.totalPaid || 0);
+      const isLocked =
+        hasCompletedPayment ||
+        totalPaid > 0 ||
+        Boolean(req.orderStatus && LOCKED_ORDER_STATUSES.includes(req.orderStatus));
+
+      return {
+        ...req,
+        hasCompletedPayment,
+        totalPaid,
+        isLocked,
+      };
+    });
   },
 
   // Hitung total design request

@@ -15,6 +15,7 @@ import useCategoryStore from '../store/categoryStore';
 import usePrintTechniqueStore from '../store/printTechniqueStore';
 import { useTranslation, Trans } from 'react-i18next';
 import SizeChartModal from '../components/SizeChartModal';
+import ReviewSection from '../components/ReviewSection';
 import { toast } from 'react-toastify';
 import SablonCartDrawer from '../components/SablonCartDrawer';
 import { ShoppingBag } from 'lucide-react';
@@ -158,6 +159,95 @@ const FAQ_ITEMS_EN = [
 
 
 
+const TECHNIQUE_TRANSLATIONS_EN = {
+  'bordir komputer': {
+    name: 'Computer Embroidery',
+    description: 'Computerized machine embroidery for crisp, precise results. Ideal for logos and dense lettering.',
+  },
+  'cetak offset': {
+    name: 'Offset Printing',
+    description: 'High-precision printing for boxes and paper bags in large quantities.',
+  },
+  'dtf (full color)': {
+    name: 'DTF (Full Color)',
+    description: 'Digital full-color transfer printing with unlimited colors. Ideal for complex artwork or photos. Starts from 1 pc.',
+  },
+  'plastisol (sablon manual)': {
+    name: 'Plastisol (Manual Screen Print)',
+    description: 'Distro-standard manual screen printing. Ultra-durable with rich, solid ink opacity. Best for bulk orders.',
+  },
+  'polyflex': {
+    name: 'Polyflex (Vinyl Cut)',
+    description: 'Precision vinyl cutting print. Ideal for sports jerseys, back names/numbers, or simple 1–2 color logos.',
+  },
+  'print uv': {
+    name: 'UV Printing',
+    description: 'Direct-to-substrate printing using UV-cured ink. Suitable for bottles, tumblers, and rigid surfaces.',
+  },
+  'rubber (sablon manual)': {
+    name: 'Rubber (Manual Screen Print)',
+    description: 'Water-based manual screen printing. Flexible, breathable, suitable for all t-shirt types and iron-safe.',
+  },
+  'sablon plastik (khusus polymailer)': {
+    name: 'Plastic Screen Print (Polymailer)',
+    description: '1-color manual screen printing specifically designed for plastic and polymailer packaging.',
+  },
+  'sublimasi': {
+    name: 'Sublimation Printing',
+    description: 'Heat-transfer dye printing. Exclusively for light-colored polyester-based materials.',
+  },
+};
+
+const getTranslatedTechnique = (tech, isEN) => {
+  if (!tech) return { name: '', description: '' };
+  if (!isEN) {
+    return {
+      name: tech.name,
+      description: tech.description || 'Teknik sablon standar kualitas Arianation.',
+    };
+  }
+  const key = String(tech.name || '').trim().toLowerCase();
+  const mapped = TECHNIQUE_TRANSLATIONS_EN[key];
+  if (mapped) return mapped;
+  return {
+    name: tech.name,
+    description: tech.description || 'Standard Arianation screen printing technique.',
+  };
+};
+
+const CATEGORY_LABELS_EN = {
+  'Pakaian': 'Apparel',
+  'Tas & Merchandise': 'Bags & Merchandise',
+  'Packaging': 'Packaging',
+};
+
+const SIDE_LABELS_EN = {
+  Depan: 'Front',
+  Belakang: 'Back',
+  Kiri: 'Left',
+  Kanan: 'Right',
+};
+
+const POSITION_LABELS_EN = {
+  'Dada Kiri (Logo)': 'Left Chest (Logo)',
+  'Dada Kanan (Logo)': 'Right Chest (Logo)',
+  'Dada Tengah (Medium)': 'Center Chest (Medium)',
+  'Full Depan (A4/A3)': 'Full Front (A4/A3)',
+  'Punggung Belakang (A4/A3)': 'Full Back (A4/A3)',
+  'Lengan Kiri': 'Left Sleeve',
+  'Lengan Kanan': 'Right Sleeve',
+  'Tengkuk Leher (Neck label)': 'Neck Label',
+  'Tengah Depan': 'Center Front',
+  'Tengah Belakang': 'Center Back',
+};
+
+const PRINT_SIZE_LABELS_EN = {
+  'Logo/Kecil (Maks 10x10cm)': 'Logo / Small (Max 10x10cm)',
+  'A4 / Sedang (Maks 21x30cm)': 'A4 / Medium (Max 21x30cm)',
+  'A3 / Besar (Maks 30x42cm)': 'A3 / Large (Max 30x42cm)',
+  'Full / Custom': 'Full / Custom',
+};
+
 // Variants for framer motion
 const fadeUp = {
   hidden: { opacity: 0, y: 30 },
@@ -176,6 +266,9 @@ export default function DesignRequest() {
   const { techniques: printTechniques, fetchTechniquesPublic } = usePrintTechniqueStore();
 
   const [portfolioItems, setPortfolioItems] = useState([]);
+  const [sablonReviews, setSablonReviews] = useState([]);
+  const [sablonReviewStats, setSablonReviewStats] = useState({ totalReviews: 0, avgRating: 0 });
+  const [sablonReviewsLoading, setSablonReviewsLoading] = useState(true);
   const [showSizeModal, setShowSizeModal] = useState(false);
 
   useEffect(() => {
@@ -190,6 +283,16 @@ export default function DesignRequest() {
       }
     };
     fetchPortfolio();
+
+    api.get('/reviews/sablon')
+      .then((res) => {
+        if (res.data?.success && res.data.data) {
+          setSablonReviews(res.data.data.reviews || []);
+          setSablonReviewStats(res.data.data.stats || { totalReviews: 0, avgRating: 0 });
+        }
+      })
+      .catch(() => {})
+      .finally(() => setSablonReviewsLoading(false));
   }, []);
 
   const setLoading = useUIStore((s) => s.setLoading);
@@ -361,6 +464,54 @@ export default function DesignRequest() {
   const [submitError, setSubmitError] = useState('');
   const [isSuccess, setIsSuccess] = useState(false);
 
+  const getMinProductionDays = React.useCallback((qtyVal, techName) => {
+    const qty = parseInt(qtyVal, 10) || 1;
+    const t1Max = parseInt(storeSettings.sablon_tier1_max_qty, 10) || 11;
+    const t2Max = parseInt(storeSettings.sablon_tier2_max_qty, 10) || 100;
+
+    const t1Days = parseInt(storeSettings.sablon_tier1_min_days, 10) || 7;
+    const t2Days = parseInt(storeSettings.sablon_tier2_min_days, 10) || 14;
+    const t3Days = parseInt(storeSettings.sablon_tier3_min_days, 10) || 30;
+
+    const lowerTech = String(techName || '').toLowerCase();
+    const isFastDigital =
+      !lowerTech ||
+      lowerTech.includes('dtf') ||
+      lowerTech.includes('polyflex') ||
+      lowerTech.includes('sublim') ||
+      lowerTech.includes('uv');
+
+    if (qty <= t1Max) {
+      return isFastDigital ? Math.min(t1Days, 2) : t1Days;
+    }
+    if (qty <= t2Max) {
+      return t2Days;
+    }
+    return t3Days;
+  }, [storeSettings]);
+
+  // Tambahkan hari kerja (Senin–Sabtu, otomatis melewati hari Minggu)
+  const addWorkingDaysStr = React.useCallback((workingDays) => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    let added = 0;
+    while (added < workingDays) {
+      d.setDate(d.getDate() + 1);
+      if (d.getDay() !== 0) {
+        added += 1;
+      }
+    }
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }, []);
+
+  const computeMinDateStr = React.useCallback((qtyVal, techName) => {
+    const days = getMinProductionDays(qtyVal, techName);
+    return addWorkingDaysStr(days);
+  }, [getMinProductionDays, addWorkingDaysStr]);
+
   const designSchema = React.useMemo(() => z.object({
     designTitle: z.string().min(3, t.form.errors.title),
     purpose: z.string().min(2, t.form.errors.purpose),
@@ -391,10 +542,14 @@ export default function DesignRequest() {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: t.form.errors.pos || "Posisi sablon wajib dipilih", path: ['printPosition'] });
       }
     } 
-    // SOP 2: Tas & Merchandise requires printPosition
+    // SOP 2: Tas & Merchandise requires printPosition (and printSize if area_based)
     else if (activeCategory === 'Tas & Merchandise') {
       if (!data.printPosition || data.printPosition.trim() === '') {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: t.form.errors.pos || "Posisi sablon wajib dipilih", path: ['printPosition'] });
+      }
+      const techForMerch = printTechniques.find(t => t.name === data.printTechnique);
+      if (techForMerch?.pricingType === 'area_based' && (!data.printSize || data.printSize.trim() === '')) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: isEN ? 'Print size is required' : 'Ukuran sablon wajib dipilih', path: ['printSize'] });
       }
     }
     // SOP 3: Packaging has no required printSize/printPosition (hardcoded on submit)
@@ -421,7 +576,27 @@ export default function DesignRequest() {
         });
       }
     }
-  }), [t, i18n, isEN, printTechniques, activeCategory]);
+
+    // Strict deadline check: user cannot submit a date earlier than computed minDateStr
+    if (data.deadline) {
+      const minAllowedDate = computeMinDateStr(data.quantity, data.printTechnique);
+      const minDays = getMinProductionDays(data.quantity, data.printTechnique);
+      if (data.deadline < minAllowedDate) {
+        const formattedMin = new Date(minAllowedDate + 'T00:00:00').toLocaleDateString(isEN ? 'en-US' : 'id-ID', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        });
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: isEN
+            ? `Earliest available deadline is ${formattedMin} (min. ${minDays} days production time).`
+            : `Target selesai paling cepat mulai ${formattedMin} (minimal ${minDays} hari pengerjaan).`,
+          path: ['deadline']
+        });
+      }
+    }
+  }), [t, i18n, isEN, printTechniques, activeCategory, computeMinDateStr, getMinProductionDays]);
 
   const { register, handleSubmit, formState: { errors, isSubmitting }, watch, setValue } = useForm({
     resolver: zodResolver(designSchema),
@@ -438,7 +613,19 @@ export default function DesignRequest() {
   const currentProduct = watch('productTypeForSablon');
   const currentColor = watch('colorPreferences');
   const printTechnique = watch('printTechnique');
+  const currentQty = watch('quantity');
+  const currentDeadline = watch('deadline');
   const selectedTech = React.useMemo(() => printTechniques.find(t => t.name === printTechnique), [printTechniques, printTechnique]);
+
+  // Auto-adjust deadline if user increases qty or switches to a slower technique
+  useEffect(() => {
+    if (currentDeadline) {
+      const minAllowed = computeMinDateStr(currentQty, printTechnique);
+      if (currentDeadline < minAllowed) {
+        setValue('deadline', minAllowed, { shouldValidate: true });
+      }
+    }
+  }, [currentQty, printTechnique, currentDeadline, computeMinDateStr, setValue]);
 
   useEffect(() => {
     if (selectedTech?.pricingType === 'area_based' || selectedTech?.pricingType === 'fixed') {
@@ -495,6 +682,7 @@ export default function DesignRequest() {
 
   const handleCategoryChange = (newCategory) => {
     setActiveCategory(newCategory);
+    setActiveSide('Depan');
     setCustomColor('');
     setValue('colorPreferences', '', { shouldValidate: true });
     setValue('productTypeForSablon', '', { shouldValidate: true });
@@ -503,6 +691,16 @@ export default function DesignRequest() {
     setSelectedPositions([]);
     setSizes({ S: 0, M: 0, L: 0, XL: 0, XXL: 0, XXXL: 0 });
     setValue('quantity', 0, { shouldValidate: true });
+    setDesigns(prev => ({
+      Depan: {
+        file: prev.Depan.file,
+        previewUrl: prev.Depan.previewUrl,
+        rnd: { x: 125, y: 150, width: 150, height: 150 },
+      },
+      Belakang: { file: null, previewUrl: null, rnd: { x: 125, y: 150, width: 150, height: 150 } },
+      Kiri: { file: null, previewUrl: null, rnd: { x: 125, y: 150, width: 150, height: 150 } },
+      Kanan: { file: null, previewUrl: null, rnd: { x: 125, y: 150, width: 150, height: 150 } },
+    }));
   };
 
   const [sizes, setSizes] = useState({ S: 0, M: 0, L: 0, XL: 0, XXL: 0, XXXL: 0 });
@@ -538,11 +736,22 @@ export default function DesignRequest() {
   const handleFileChange = (e, side = activeSide) => {
     const selectedFile = e.target.files[0];
     if (selectedFile) {
-      const allowedTypes = ['image/png', 'image/jpeg', 'application/pdf', 'application/zip', 'application/x-zip-compressed'];
-      const isAiOrCdr = selectedFile.name.toLowerCase().endsWith('.cdr') || selectedFile.name.toLowerCase().endsWith('.ai');
+      const allowedTypes = [
+        'image/png',
+        'image/jpeg',
+        'image/webp',
+        'image/svg+xml',
+        'application/pdf',
+        'application/zip',
+        'application/x-zip-compressed',
+      ];
+      const lowerName = selectedFile.name.toLowerCase();
+      const hasAllowedExt = ['.png', '.jpg', '.jpeg', '.jfif', '.webp', '.svg', '.pdf', '.ai', '.cdr', '.psd', '.zip'].some(ext =>
+        lowerName.endsWith(ext)
+      );
 
-      if (!allowedTypes.includes(selectedFile.type) && !isAiOrCdr) {
-        setFileError(i18n.language === 'EN' ? 'Unsupported format. Please upload PNG/JPG/PDF/AI/CDR/ZIP.' : 'Format file tidak didukung. Harap unggah PNG/JPG/PDF/AI/CDR/ZIP.');
+      if (!allowedTypes.includes(selectedFile.type) && !hasAllowedExt) {
+        setFileError(isEN ? 'Unsupported format. Please upload PNG/JPG/JFIF/WEBP/PDF/AI/CDR/PSD/SVG/ZIP.' : 'Format file tidak didukung. Harap unggah PNG/JPG/JFIF/WEBP/PDF/AI/CDR/PSD/SVG/ZIP.');
         return;
       }
 
@@ -576,7 +785,9 @@ export default function DesignRequest() {
       data.printPosition = 'Tengah (Center Aligned)';
       data.sizeBreakdown = `All Size: ${data.quantity}`;
     } else if (activeCategory === 'Tas & Merchandise') {
-      data.printSize = 'Proporsional';
+      if (!data.printSize || data.printSize.trim() === '') {
+        data.printSize = 'Proporsional';
+      }
       data.sizeBreakdown = `All Size: ${data.quantity}`;
     }
 
@@ -647,24 +858,25 @@ export default function DesignRequest() {
   };
 
   const getMinDateStr = () => {
-    const qty = watch('quantity') || 1;
-    const date = new Date();
-    
-    const t1Max = parseInt(storeSettings.sablon_tier1_max_qty) || 11;
-    const t2Max = parseInt(storeSettings.sablon_tier2_max_qty) || 100;
-    
-    const t1Days = parseInt(storeSettings.sablon_tier1_min_days) || 7;
-    const t2Days = parseInt(storeSettings.sablon_tier2_min_days) || 14;
-    const t3Days = parseInt(storeSettings.sablon_tier3_min_days) || 30;
+    return computeMinDateStr(watch('quantity'), watch('printTechnique'));
+  };
 
-    if (qty <= t1Max) {
-      date.setDate(date.getDate() + t1Days);
-    } else if (qty <= t2Max) {
-      date.setDate(date.getDate() + t2Days);
-    } else {
-      date.setDate(date.getDate() + t3Days);
+  const getWhatsAppConsultationUrl = () => {
+    const rawNumber = String(storeSettings.whatsapp_business_number || '6285649697970').replace(/[^0-9]/g, '');
+    let formattedPhone = rawNumber;
+    if (formattedPhone.startsWith('0')) {
+      formattedPhone = '62' + formattedPhone.slice(1);
+    } else if (formattedPhone.startsWith('8')) {
+      formattedPhone = '62' + formattedPhone;
     }
-    return date.toISOString().split('T')[0];
+    const defaultMsg = isEN
+      ? 'Hello Arianation Team, I would like a free consultation regarding Custom Screen Printing (materials, print techniques, & pricing estimate).'
+      : 'Halo Admin Arianation, saya ingin konsultasi gratis mengenai pemesanan Custom Sablon (bahan, teknik sablon, & estimasi harga).';
+    const customMsg = isEN
+      ? storeSettings.whatsapp_consultation_message_en
+      : storeSettings.whatsapp_consultation_message_id;
+    const message = (customMsg && customMsg.trim()) ? customMsg.trim() : defaultMsg;
+    return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(message)}`;
   };
 
   if (isSuccess) {
@@ -702,12 +914,26 @@ export default function DesignRequest() {
               {t.hero.desc}
             </p>
             <div className="flex flex-col sm:flex-row justify-center items-center gap-4">
-              <a href="#form-section" className="bg-aria-charcoal text-white dark:bg-white dark:text-black px-10 py-5 text-xs font-semibold uppercase tracking-[0.2em] hover:bg-black transition-colors w-full sm:w-auto">
+              <a
+                href={getWhatsAppConsultationUrl()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="bg-[#25D366] hover:bg-[#1ebe5d] text-white px-8 py-5 text-xs font-semibold uppercase tracking-[0.2em] transition-colors w-full sm:w-auto inline-flex items-center justify-center gap-2.5 shadow-sm"
+              >
+                <svg className="w-4 h-4 fill-current flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.46 0 .1 5.36.1 11.96c0 2.11.55 4.17 1.6 5.99L0 24l6.23-1.63a11.9 11.9 0 0 0 5.83 1.49h.01c6.6 0 11.96-5.36 11.96-11.96 0-3.19-1.24-6.19-3.51-8.42zM12.07 21.84h-.01a9.89 9.89 0 0 1-5.04-1.38l-.36-.21-3.7.97.99-3.61-.24-.37a9.87 9.87 0 0 1-1.52-5.28c0-5.46 4.44-9.9 9.9-9.9 2.64 0 5.13 1.03 7 2.9a9.84 9.84 0 0 1 2.89 7.01c0 5.46-4.45 9.87-9.91 9.87zm5.43-7.42c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.39-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48 0 1.46 1.07 2.88 1.22 3.08.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/>
+                </svg>
                 {t.hero.cta}
               </a>
-              <div className="text-xs text-gray-500 uppercase tracking-widest">
-                {t.hero.price}
-              </div>
+              <a
+                href="#form-section"
+                className="bg-aria-charcoal text-white dark:bg-white dark:text-black px-8 py-5 text-xs font-semibold uppercase tracking-[0.2em] hover:bg-black dark:hover:bg-gray-200 transition-colors w-full sm:w-auto"
+              >
+                {isEN ? 'Order Now' : 'Langsung Pesan'}
+              </a>
+            </div>
+            <div className="mt-5 text-xs text-gray-500 uppercase tracking-widest">
+              {t.hero.price}
             </div>
           </motion.div>
         </div>
@@ -782,6 +1008,18 @@ export default function DesignRequest() {
         </div>
       </section>
 
+      {/* Customer Testimonials & Custom Sablon Reviews */}
+      <section id="sablon-reviews" className="py-24 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-black">
+        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
+          <ReviewSection
+            reviews={sablonReviews}
+            stats={sablonReviewStats}
+            mode="sablon"
+            loading={sablonReviewsLoading}
+          />
+        </div>
+      </section>
+
       {/* Materials & Print Techniques */}
       <section className="py-24 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800">
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8">
@@ -853,24 +1091,27 @@ export default function DesignRequest() {
                   </thead>
                   <tbody className="text-xs text-gray-600 dark:text-gray-400">
                     {printTechniques.length > 0 ? (
-                      printTechniques.map((tech) => (
-                        <tr key={tech.id} className="border-b border-gray-200 dark:border-gray-800">
-                          <td className="py-4 pr-3 font-semibold text-black dark:text-white align-top">
-                            {tech.name}
-                          </td>
-                          <td className="py-4 pr-3 align-top leading-relaxed">
-                            {tech.description || (isEN ? 'Standard Arianation screen printing technique.' : 'Teknik sablon standar kualitas Arianation.')}
-                          </td>
-                          <td className="py-4 align-top whitespace-nowrap">
-                            <div className="font-semibold text-black dark:text-white">
-                              Min. {tech.minOrder || 1} pcs
-                            </div>
-                            <div className="text-[11px] text-gray-500 mt-0.5">
-                              {isEN ? 'From' : 'Mulai'} Rp {Number(tech.basePrice || 0).toLocaleString('id-ID')}
-                            </div>
-                          </td>
-                        </tr>
-                      ))
+                      printTechniques.map((tech) => {
+                        const localized = getTranslatedTechnique(tech, isEN);
+                        return (
+                          <tr key={tech.id} className="border-b border-gray-200 dark:border-gray-800">
+                            <td className="py-4 pr-3 font-semibold text-black dark:text-white align-top">
+                              {localized.name}
+                            </td>
+                            <td className="py-4 pr-3 align-top leading-relaxed">
+                              {localized.description}
+                            </td>
+                            <td className="py-4 align-top whitespace-nowrap">
+                              <div className="font-semibold text-black dark:text-white">
+                                Min. {tech.minOrder || 1} pcs
+                              </div>
+                              <div className="text-[11px] text-gray-500 mt-0.5">
+                                {isEN ? 'From' : 'Mulai'} Rp {Number(tech.basePrice || 0).toLocaleString('id-ID')}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
                     ) : (
                       <tr className="border-b border-gray-200 dark:border-gray-800">
                         <td colSpan="3" className="py-6 text-center text-gray-400">
@@ -964,14 +1205,6 @@ export default function DesignRequest() {
                       <input type="text" {...register('purpose')} placeholder={isEN ? 'e.g. Concert Event, Brand Merchandise, Community Uniform' : 'Misal: Event Konser, Merchandise Brand, dll'} className="w-full border border-gray-300 dark:border-gray-700 p-3 bg-transparent text-sm focus:outline-none focus:border-black dark:focus:border-white" />
                       {errors.purpose && <span className="text-xs text-red-500">{errors.purpose.message}</span>}
                     </div>
-                    <div className="space-y-2">
-                      <label className="text-xs font-semibold uppercase tracking-widest text-gray-500">{t.form.deadline}</label>
-                      <input type="date" min={getMinDateStr()} {...register('deadline')} className="w-full border border-gray-300 dark:border-gray-700 p-3 bg-transparent text-sm focus:outline-none focus:border-black dark:focus:border-white" />
-                      {errors.deadline && <span className="text-xs text-red-500">{errors.deadline.message}</span>}
-                      <p className="text-[10px] text-gray-500 mt-1">
-                        {isEN ? '*Minimum deadline is automatically adjusted based on order quantity.' : '*Batas minimum disesuaikan otomatis dengan jumlah (qty).'}
-                      </p>
-                    </div>
                   </div>
                 </div>
 
@@ -989,7 +1222,7 @@ export default function DesignRequest() {
                             onClick={() => handleCategoryChange(cat)}
                             className={`px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors border ${activeCategory === cat ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white' : 'bg-transparent text-gray-500 border-gray-200 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800'}`}
                           >
-                            {cat}
+                            {isEN ? (CATEGORY_LABELS_EN[cat] || cat) : cat}
                           </button>
                         ))}
                       </div>
@@ -1022,7 +1255,11 @@ export default function DesignRequest() {
                               <div className="p-4 text-center flex-1 flex flex-col justify-between">
                                 <div className="space-y-1">
                                   <div className="font-bold text-sm leading-tight text-gray-900 dark:text-white">{product.productName}</div>
-                                  <div className="text-[10px] leading-tight text-gray-500">{product.description || 'Custom Material'}</div>
+                                  <div className="text-[10px] leading-tight text-gray-500">
+                                    {isEN
+                                      ? (product.descriptionEn || product.description || 'Custom Material')
+                                      : (product.description || 'Bahan Custom')}
+                                  </div>
                                   {product.price > 0 && <div className="text-xs font-bold text-green-600 dark:text-green-400 pt-1">+Rp {(product.price / 1000)}k</div>}
                                 </div>
                                 <div className="mt-3">
@@ -1151,7 +1388,7 @@ export default function DesignRequest() {
                             min="1"
                             {...register('quantity', { valueAsNumber: true })}
                             className="w-full border border-gray-300 dark:border-gray-700 p-3 text-sm focus:outline-none focus:border-black dark:focus:border-white bg-white dark:bg-black max-w-md"
-                            placeholder="Masukkan jumlah yang dibutuhkan"
+                            placeholder={isEN ? 'Enter required quantity' : 'Masukkan jumlah yang dibutuhkan'}
                           />
                           {errors.quantity && <span className="text-xs text-red-500 block mt-2">{errors.quantity.message}</span>}
                         </div>
@@ -1184,11 +1421,14 @@ export default function DesignRequest() {
 
                           const qty = watch('quantity') || 1;
 
-                          return availableTechniques.map(tech => (
-                            <option key={tech.id} value={tech.name} disabled={qty < tech.minOrder}>
-                              {tech.name} {qty < tech.minOrder ? `(Min. ${tech.minOrder} pcs)` : ''}
-                            </option>
-                          ));
+                          return availableTechniques.map(tech => {
+                            const localized = getTranslatedTechnique(tech, isEN);
+                            return (
+                              <option key={tech.id} value={tech.name} disabled={qty < tech.minOrder}>
+                                {localized.name} {qty < tech.minOrder ? `(Min. ${tech.minOrder} pcs)` : ''}
+                              </option>
+                            );
+                          });
                         })()}
                       </select>
                       <p className="text-[10px] text-gray-500 mt-1">
@@ -1215,9 +1455,21 @@ export default function DesignRequest() {
                         </div>
                         <div className="flex justify-between items-center mt-2">
                           <p className="text-[10px] text-gray-500 leading-relaxed max-w-[80%]">
-                            *Ini <strong>BUKAN</strong> jumlah kaos. Ini adalah <strong>jumlah variasi warna tinta</strong> pada desain Anda.<br/>(Misal: Tulisan putih saja = 1 warna. Logo merah & putih = 2 warna).
+                            {isEN ? (
+                              <>
+                                *This is <strong>NOT</strong> shirt quantity. This is the <strong>number of ink colors</strong> in your artwork.<br/>(e.g., White text only = 1 color. Red & white logo = 2 colors).
+                              </>
+                            ) : (
+                              <>
+                                *Ini <strong>BUKAN</strong> jumlah kaos. Ini adalah <strong>jumlah variasi warna tinta</strong> pada desain Anda.<br/>(Misal: Tulisan putih saja = 1 warna. Logo merah & putih = 2 warna).
+                              </>
+                            )}
                           </p>
-                          {selectedTech.maxColors && <p className="text-[10px] text-amber-600 font-bold">Maks: {selectedTech.maxColors} warna</p>}
+                          {selectedTech.maxColors && (
+                            <p className="text-[10px] text-amber-600 font-bold">
+                              {isEN ? `Max: ${selectedTech.maxColors} colors` : `Maks: ${selectedTech.maxColors} warna`}
+                            </p>
+                          )}
                         </div>
                         {errors.numberOfColors && <span className="text-xs text-red-500 block mt-1">{errors.numberOfColors.message}</span>}
                       </div>
@@ -1239,7 +1491,9 @@ export default function DesignRequest() {
                                   onChange={() => handlePositionToggle(pos)}
                                   className="w-4 h-4 text-aria-charcoal dark:text-white bg-gray-100 border-gray-300 focus:ring-black dark:focus:ring-white dark:bg-gray-800 dark:border-gray-600"
                                 />
-                                <span className="text-sm text-gray-700 dark:text-gray-300 group-hover:text-black dark:group-hover:text-white">{pos}</span>
+                                <span className="text-sm text-gray-700 dark:text-gray-300 group-hover:text-black dark:group-hover:text-white">
+                                  {isEN ? (POSITION_LABELS_EN[pos] || pos) : pos}
+                                </span>
                               </label>
                             ));
                           })()}
@@ -1249,7 +1503,7 @@ export default function DesignRequest() {
                       </div>
                     )}
 
-                    {activeCategory === 'Pakaian' && (
+                    {(activeCategory === 'Pakaian' || (activeCategory === 'Tas & Merchandise' && selectedTech?.pricingType === 'area_based')) && (
                       <div className="space-y-3 md:col-span-2">
                         <label className="text-xs font-semibold uppercase tracking-widest text-gray-500">
                           {isEN ? 'Print Size *' : 'Ukuran Sablon *'}
@@ -1259,16 +1513,30 @@ export default function DesignRequest() {
                           {(() => {
                             if (selectedTech && selectedTech.pricingType === 'area_based' && selectedTech.priceMatrix) {
                               const matrix = typeof selectedTech.priceMatrix === 'string' ? JSON.parse(selectedTech.priceMatrix) : selectedTech.priceMatrix;
-                              return Object.keys(matrix).map(sizeKey => (
-                                <option key={sizeKey} value={sizeKey}>{sizeKey}</option>
-                              ));
+                              const matrixKeys = Object.keys(matrix || {});
+                              if (matrixKeys.length > 0) {
+                                return (
+                                  <>
+                                    {matrixKeys.map(sizeKey => (
+                                      <option key={sizeKey} value={sizeKey}>
+                                        {isEN ? (PRINT_SIZE_LABELS_EN[sizeKey] || sizeKey) : sizeKey} — Rp {Number(matrix[sizeKey] || 0).toLocaleString('id-ID')}/{isEN ? 'side' : 'sisi'}
+                                      </option>
+                                    ))}
+                                    <option value="Sesuai Mockup (Review Admin)">
+                                      {isEN
+                                        ? `Follow Mockup (Initial Est. Rp ${Number(selectedTech.basePrice || 0).toLocaleString('id-ID')}/side — Finalized on Admin Review)`
+                                        : `Sesuai Mockup (Estimasi Awal Rp ${Number(selectedTech.basePrice || 0).toLocaleString('id-ID')}/sisi — Final di Review Admin)`}
+                                    </option>
+                                  </>
+                                );
+                              }
                             }
                             // Fallback
                             return (
                               <>
-                                <option value="Logo/Kecil (Maks 10x10cm)">Logo/Kecil (Maks 10x10cm)</option>
-                                <option value="A4 / Sedang (Maks 21x30cm)">A4 / Sedang (Maks 21x30cm)</option>
-                                <option value="A3 / Besar (Maks 30x42cm)">A3 / Besar (Maks 30x42cm)</option>
+                                <option value="Logo/Kecil (Maks 10x10cm)">{isEN ? 'Logo / Small (Max 10x10cm)' : 'Logo/Kecil (Maks 10x10cm)'}</option>
+                                <option value="A4 / Sedang (Maks 21x30cm)">{isEN ? 'A4 / Medium (Max 21x30cm)' : 'A4 / Sedang (Maks 21x30cm)'}</option>
+                                <option value="A3 / Besar (Maks 30x42cm)">{isEN ? 'A3 / Large (Max 30x42cm)' : 'A3 / Besar (Maks 30x42cm)'}</option>
                                 <option value="Full / Custom">Full / Custom</option>
                               </>
                             );
@@ -1317,7 +1585,7 @@ export default function DesignRequest() {
                               type="file" 
                               onChange={(e) => setMockupFile(e.target.files[0])} 
                               className="mx-auto block text-sm file:mr-4 file:py-2 file:px-4 file:border-0 file:text-xs file:bg-gray-100 file:text-black hover:file:bg-gray-200" 
-                              accept=".png,.jpg,.jpeg" 
+                              accept=".png,.jpg,.jpeg,.jfif,.webp" 
                             />
                             {mockupFile && <p className="text-xs text-green-600 mt-2 font-semibold">Mockup: {mockupFile.name}</p>}
                           </div>
@@ -1327,7 +1595,7 @@ export default function DesignRequest() {
                               type="file" 
                               onChange={handleFileChange} 
                               className="mx-auto block text-sm file:mr-4 file:py-2 file:px-4 file:border-0 file:text-xs file:bg-gray-100 file:text-black hover:file:bg-gray-200" 
-                              accept=".png,.jpg,.jpeg,.pdf,.ai,.cdr,.zip" 
+                              accept=".png,.jpg,.jpeg,.jfif,.webp,.pdf,.ai,.cdr,.svg,.psd,.zip" 
                             />
                             <p className="text-[10px] text-gray-500 mt-2 uppercase tracking-widest">
                               {isEN ? 'Format: PNG, JPG, PDF, AI, CDR, ZIP (Max 50MB)' : 'Format: PNG, JPG, PDF, AI, CDR, ZIP (Maks 50MB)'}
@@ -1365,25 +1633,31 @@ export default function DesignRequest() {
                                 onClick={() => setActiveSide(side)}
                                 className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest transition-colors border ${activeSide === side ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white' : 'bg-transparent text-gray-500 border-gray-200 dark:border-gray-800 hover:bg-gray-100 dark:hover:bg-gray-800'}`}
                               >
-                                {side} {designs[side].previewUrl && '✓'}
+                                {isEN ? (SIDE_LABELS_EN[side] || side) : side} {designs[side].previewUrl && '✓'}
                               </button>
                             ));
                           })()}
                         </div>
 
                         <div className="text-[10px] text-gray-500 mb-4">
-                          Upload desain untuk sisi <strong>{activeSide}</strong>. Tarik ujung gambar untuk *resize*, klik dan seret untuk memindahkan.
+                          {isEN ? (
+                            <>Upload artwork for the <strong>{SIDE_LABELS_EN[activeSide] || activeSide}</strong> side. Drag corners to resize, click and drag to reposition.</>
+                          ) : (
+                            <>Upload desain untuk sisi <strong>{activeSide}</strong>. Tarik ujung gambar untuk *resize*, klik dan seret untuk memindahkan.</>
+                          )}
                         </div>
 
                         {!designs[activeSide].previewUrl ? (
                           <div className="border-2 border-dashed border-gray-300 dark:border-gray-700 p-6 text-center bg-white dark:bg-black mb-4">
                             <input type="file" onChange={(e) => handleFileChange(e, activeSide)} className="mx-auto block text-sm file:mr-4 file:py-2 file:px-4 file:border-0 file:text-xs file:bg-gray-100 file:text-black hover:file:bg-gray-200" accept=".png,.jpg,.jpeg,.pdf,.ai,.cdr,.zip" />
-                            <p className="text-[10px] text-gray-500 mt-2">Upload desain {activeSide} di sini</p>
+                            <p className="text-[10px] text-gray-500 mt-2">
+                              {isEN ? `Upload ${SIDE_LABELS_EN[activeSide] || activeSide} design here` : `Upload desain ${activeSide} di sini`}
+                            </p>
                           </div>
                         ) : (
                           <div className="mb-4 text-center">
                             <button type="button" onClick={() => setDesigns(prev => ({ ...prev, [activeSide]: { ...prev[activeSide], file: null, previewUrl: null } }))} className="text-[10px] text-red-500 hover:text-red-700 uppercase font-bold tracking-widest border border-red-500 px-3 py-1">
-                              Hapus Desain {activeSide}
+                              {isEN ? `Remove ${SIDE_LABELS_EN[activeSide] || activeSide} Design` : `Hapus Desain ${activeSide}`}
                             </button>
                           </div>
                         )}
@@ -1452,7 +1726,7 @@ export default function DesignRequest() {
                                     className="w-full h-full object-contain opacity-90 group-hover:opacity-100 transition-opacity"
                                   />
                                   <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 bg-blue-500 text-white text-[8px] px-2 py-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
-                                    {activeSide}
+                                    {isEN ? (SIDE_LABELS_EN[activeSide] || activeSide) : activeSide}
                                   </div>
                                 </div>
                               </Rnd>
@@ -1469,10 +1743,103 @@ export default function DesignRequest() {
                   </div>
                 </div>
 
-                {/* 4. Kontak & Pengiriman */}
+                {/* 4. Kontak, Pengiriman & Target Selesai */}
                 <div className="mb-24">
                   <h3 className="text-2xl md:text-3xl font-black uppercase tracking-tight border-b-2 border-black dark:border-white pb-6 mb-10">{t.form.step4}</h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {/* Pengajuan Target Selesai (Dipindah ke Step 4 agar Qty & Teknik sudah diketahui) */}
+                    {(() => {
+                      const minDays = getMinProductionDays(watch('quantity'), watch('printTechnique'));
+                      const fastestStr = addWorkingDaysStr(minDays);
+                      const plus3Str = addWorkingDaysStr(minDays + 3);
+                      const plus7Str = addWorkingDaysStr(minDays + 7);
+                      const currentVal = watch('deadline');
+
+                      const formatShort = (dateStr) =>
+                        new Date(dateStr + 'T00:00:00').toLocaleDateString(isEN ? 'en-US' : 'id-ID', {
+                          day: 'numeric',
+                          month: 'short',
+                        });
+                      const formatFull = (dateStr) =>
+                        new Date(dateStr + 'T00:00:00').toLocaleDateString(isEN ? 'en-US' : 'id-ID', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                        });
+
+                      const deadlineNotice = isEN
+                        ? (storeSettings.sablon_deadline_note_en ||
+                            'This date is an initial requested estimate (working days Mon–Sat, excluding Sundays/public holidays & shipping time). The final completion date is confirmed by our Admin during Design Review before payment.')
+                        : (storeSettings.sablon_deadline_note_id ||
+                            'Tanggal ini merupakan pengajuan estimasi awal (hari kerja Senin–Sabtu, tidak termasuk hari Minggu/libur nasional & waktu pengiriman). Jadwal selesai final baru mengikat setelah dikonfirmasi Admin pada tahap Review Desain sebelum pembayaran.');
+
+                      const quickOptions = [
+                        {
+                          label: isEN ? `Fastest (${formatShort(fastestStr)})` : `⚡ Tercepat (${formatShort(fastestStr)})`,
+                          value: fastestStr,
+                        },
+                        {
+                          label: isEN ? `+3 Work Days (${formatShort(plus3Str)})` : `+3 Hari Kerja (${formatShort(plus3Str)})`,
+                          value: plus3Str,
+                        },
+                        {
+                          label: isEN ? `+7 Work Days (${formatShort(plus7Str)})` : `+7 Hari Kerja (${formatShort(plus7Str)})`,
+                          value: plus7Str,
+                        },
+                      ];
+
+                      return (
+                        <div className="space-y-3 md:col-span-2 p-5 bg-gray-50 dark:bg-gray-900/60 border border-gray-200 dark:border-gray-800">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <label className="text-xs font-bold uppercase tracking-widest text-gray-800 dark:text-gray-200">
+                              {isEN ? 'Requested Target Date (Estimate) *' : 'Pengajuan Target Selesai (Estimasi) *'}
+                            </label>
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 bg-black text-white dark:bg-white dark:text-black w-max">
+                              📅 {isEN ? `Min. ${minDays} work days (from ${formatFull(fastestStr)})` : `Min. ${minDays} hari kerja (mulai ${formatFull(fastestStr)})`}
+                            </span>
+                          </div>
+
+                          {/* Tombol Pilih Cepat 1-Klik */}
+                          <div className="flex flex-wrap gap-2">
+                            {quickOptions.map((opt) => {
+                              const isActive = currentVal === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  onClick={() => setValue('deadline', opt.value, { shouldValidate: true })}
+                                  className={`px-3.5 py-2 text-xs font-semibold border transition-colors ${
+                                    isActive
+                                      ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white'
+                                      : 'bg-white dark:bg-black text-gray-700 dark:text-gray-300 border-gray-300 dark:border-gray-700 hover:border-black dark:hover:border-white'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* Input Kalender Manual */}
+                          <div className="max-w-sm">
+                            <input
+                              type="date"
+                              min={fastestStr}
+                              {...register('deadline')}
+                              className="w-full border border-gray-300 dark:border-gray-700 p-3 bg-white dark:bg-black text-sm focus:outline-none focus:border-black dark:focus:border-white"
+                            />
+                            {errors.deadline && <span className="text-xs text-red-500 block mt-1">{errors.deadline.message}</span>}
+                          </div>
+
+                          {/* Teks Informasi / Pengumuman dari Admin Settings */}
+                          <div className="p-3 bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-[11px] text-amber-900 dark:text-amber-300 leading-relaxed">
+                            <strong className="uppercase tracking-wider">{isEN ? 'Production Schedule Info:' : 'Info Jadwal Produksi:'}</strong>{' '}
+                            {deadlineNotice}
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                     <div className="space-y-2">
                       <label className="text-xs font-semibold uppercase tracking-widest text-gray-500">{t.form.pic}</label>
                       <input {...register('picName')} className="w-full border border-gray-300 dark:border-gray-700 p-3 bg-transparent text-sm focus:outline-none focus:border-black dark:focus:border-white" />
@@ -1525,6 +1892,7 @@ export default function DesignRequest() {
                     const multiplierSisi = numSides > 0 ? numSides : 1;
 
                     // Dynamic technique pricing
+                    let needsPrintSize = false;
                     if (selectedTech) {
                       const baseTechPrice = parseFloat(selectedTech.basePrice) || 0;
 
@@ -1535,7 +1903,10 @@ export default function DesignRequest() {
                       } else if (selectedTech.pricingType === 'area_based') {
                         const matrix = selectedTech.priceMatrix ? (typeof selectedTech.priceMatrix === 'string' ? JSON.parse(selectedTech.priceMatrix) : selectedTech.priceMatrix) : null;
                         const currentSize = watch('printSize');
-                        if (matrix && currentSize && matrix[currentSize] !== undefined) {
+                        if (!currentSize) {
+                          needsPrintSize = true;
+                          techPrice = 0;
+                        } else if (matrix && matrix[currentSize] !== undefined) {
                           techPrice = parseFloat(matrix[currentSize]) * multiplierSisi;
                         } else {
                           techPrice = baseTechPrice * multiplierSisi;
@@ -1550,7 +1921,7 @@ export default function DesignRequest() {
                     if (selectedTech) {
                       const techName = selectedTech.name.split(' (')[0];
                       if (selectedTech.pricingType === 'color_based') {
-                        sablonLabel = `Sablon (${techName} - ${colors} Warna)`;
+                        sablonLabel = `Sablon (${techName} - ${colors} ${isEN ? 'Colors' : 'Warna'})`;
                       } else if (selectedTech.pricingType === 'area_based') {
                         const size = watch('printSize');
                         sablonLabel = `Sablon (${techName}${size ? ` - ${size.split(' /')[0]}` : ''})`;
@@ -1574,7 +1945,13 @@ export default function DesignRequest() {
                             </div>
                             <div className="text-[10px] text-gray-400 dark:text-gray-500 uppercase tracking-wider flex flex-wrap gap-x-4 gap-y-1">
                               <span>{isEN ? 'Product' : 'Produk'}: Rp {basePrice.toLocaleString('id-ID')}</span>
-                              <span>{sablonLabel}: Rp {techPrice.toLocaleString('id-ID')}</span>
+                              {needsPrintSize ? (
+                                <span className="text-amber-400 dark:text-amber-600 font-semibold">
+                                  {isEN ? '⚠ Select Print Size to calculate printing cost' : '⚠ Pilih Ukuran Sablon untuk menghitung biaya cetak'}
+                                </span>
+                              ) : (
+                                <span>{sablonLabel}: Rp {techPrice.toLocaleString('id-ID')}</span>
+                              )}
                             </div>
                           </div>
                           <div className="mt-4 sm:mt-0 text-[10px] text-gray-400 dark:text-gray-500 max-w-xs sm:text-right">
@@ -1637,6 +2014,7 @@ export default function DesignRequest() {
                     const numSides = printPos ? printPos.split(',').filter(Boolean).length : 0;
                     const multiplierSisi = numSides > 0 ? numSides : 1;
 
+                    let needsPrintSize = false;
                     if (selectedTech) {
                       const baseTechPrice = parseFloat(selectedTech.basePrice) || 0;
 
@@ -1647,7 +2025,10 @@ export default function DesignRequest() {
                       } else if (selectedTech.pricingType === 'area_based') {
                         const matrix = selectedTech.priceMatrix ? (typeof selectedTech.priceMatrix === 'string' ? JSON.parse(selectedTech.priceMatrix) : selectedTech.priceMatrix) : null;
                         const currentSize = watch('printSize');
-                        if (matrix && currentSize && matrix[currentSize] !== undefined) {
+                        if (!currentSize) {
+                          needsPrintSize = true;
+                          techPrice = 0;
+                        } else if (matrix && matrix[currentSize] !== undefined) {
                           techPrice = parseFloat(matrix[currentSize]) * multiplierSisi;
                         } else {
                           techPrice = baseTechPrice * multiplierSisi;
@@ -1662,7 +2043,7 @@ export default function DesignRequest() {
                     if (selectedTech) {
                       const techName = selectedTech.name.split(' (')[0];
                       if (selectedTech.pricingType === 'color_based') {
-                        sablonLabel = `Sablon (${techName} - ${colors} Warna)`;
+                        sablonLabel = `Sablon (${techName} - ${colors} ${isEN ? 'Colors' : 'Warna'})`;
                       } else if (selectedTech.pricingType === 'area_based') {
                         const size = watch('printSize');
                         sablonLabel = `Sablon (${techName}${size ? ` - ${size.split(' /')[0]}` : ''})`;
@@ -1683,7 +2064,13 @@ export default function DesignRequest() {
                           </div>
                           <div className="text-[10px] text-gray-400 dark:text-gray-500 uppercase tracking-wider flex flex-col gap-1 mb-4 pb-4 border-b border-gray-800 dark:border-gray-200">
                             <span>{isEN ? 'Product' : 'Produk'}: Rp {basePrice.toLocaleString('id-ID')}</span>
-                            <span>{sablonLabel}: Rp {techPrice.toLocaleString('id-ID')}</span>
+                            {needsPrintSize ? (
+                              <span className="text-amber-400 dark:text-amber-600 font-semibold">
+                                {isEN ? '⚠ Select Print Size to calculate printing cost' : '⚠ Pilih Ukuran Sablon untuk menghitung biaya cetak'}
+                              </span>
+                            ) : (
+                              <span>{sablonLabel}: Rp {techPrice.toLocaleString('id-ID')}</span>
+                            )}
                           </div>
                           <div className="text-[10px] text-gray-400 dark:text-gray-500 mt-4">
                             {isEN
@@ -1799,7 +2186,9 @@ export default function DesignRequest() {
                       {isEN ? 'Specifications' : 'Spesifikasi Bahan'}
                     </p>
                     <p className="leading-relaxed whitespace-pre-line">
-                      {specModalProduct.description ||
+                      {(isEN
+                        ? (specModalProduct.descriptionEn || specModalProduct.description)
+                        : specModalProduct.description) ||
                         (isEN
                           ? 'High-quality blank material curated for Arianation custom screen printing.'
                           : 'Bahan pilihan berkualitas distro standar Arianation untuk hasil sablon maksimal.')}

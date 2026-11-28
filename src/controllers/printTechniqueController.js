@@ -158,6 +158,7 @@ const printTechniqueController = {
           ...updatedData,
           allowedCategories: parsedAllowedCategories,
           priceMatrix: parsedPriceMatrix,
+          updatedAt: new Date().toISOString(),
         },
       });
     } catch (error) {

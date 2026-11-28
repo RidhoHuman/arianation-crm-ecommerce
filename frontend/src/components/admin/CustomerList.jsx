@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import api from '../../services/api';
-import { FiMail, FiSearch, FiShoppingBag, FiCalendar, FiX } from 'react-icons/fi';
+import { FiMail, FiSearch, FiShoppingBag, FiCalendar, FiX, FiEye, FiStar, FiAward, FiExternalLink } from 'react-icons/fi';
 import { toast } from 'react-toastify';
 
 export default function CustomerList() {
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [error, setError] = useState('');
   
   // Promo Modal state
@@ -17,17 +19,25 @@ export default function CustomerList() {
   // Manage Customer Modal state
   const [showManageModal, setShowManageModal] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
-  const [manageForm, setManageForm] = useState({ isActive: true, currentTier: 'BRONZE', pointsAdjustment: '' });
+  const [manageForm, setManageForm] = useState({ isActive: true, currentTier: 'BRONZE', pointsAdjustment: '', reason: '' });
   const [manageLoading, setManageLoading] = useState(false);
 
-  useEffect(() => {
-    fetchCustomers();
-  }, []);
+  // Activity Monitoring Modal state
+  const [showActivityModal, setShowActivityModal] = useState(false);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [activityData, setActivityData] = useState(null);
+  const [activityTab, setActivityTab] = useState('orders'); // 'orders' | 'points' | 'reviews'
 
-  const fetchCustomers = async (searchQuery = '') => {
+  useEffect(() => {
+    fetchCustomers(search, statusFilter);
+  }, [statusFilter]);
+
+  const fetchCustomers = async (searchQuery = '', status = statusFilter) => {
     try {
       setLoading(true);
-      const res = await api.get('/admin/customers', { params: { search: searchQuery } });
+      const params = { search: searchQuery };
+      if (status && status !== 'ALL') params.status = status;
+      const res = await api.get('/admin/customers', { params });
       setCustomers(res.data.data || []);
     } catch (err) {
       setError(err.response?.data?.message || 'Gagal mengambil data pelanggan');
@@ -36,9 +46,25 @@ export default function CustomerList() {
     }
   };
 
+  const handleOpenActivity = async (customer) => {
+    setShowActivityModal(true);
+    setActivityTab('orders');
+    setActivityData(null);
+    setActivityLoading(true);
+    try {
+      const res = await api.get(`/admin/customers/${customer.id}/activity`);
+      setActivityData(res.data.data);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Gagal memuat aktivitas pelanggan');
+      setShowActivityModal(false);
+    } finally {
+      setActivityLoading(false);
+    }
+  };
+
   const handleSearch = (e) => {
     e.preventDefault();
-    fetchCustomers(search);
+    fetchCustomers(search, statusFilter);
   };
 
   const handleSendPromo = async (e) => {
@@ -64,23 +90,32 @@ export default function CustomerList() {
     setManageForm({
       isActive: customer.isActive === 1 || customer.isActive === true,
       currentTier: customer.currentTier || 'BRONZE',
-      pointsAdjustment: ''
+      pointsAdjustment: '',
+      reason: ''
     });
     setShowManageModal(true);
   };
 
   const handleSaveManage = async (e) => {
     e.preventDefault();
+    const adjustNum = manageForm.pointsAdjustment ? Number(manageForm.pointsAdjustment) : 0;
+    const isBlockingNow = !manageForm.isActive && Boolean(selectedCustomer?.isActive);
+    if ((isBlockingNow || adjustNum !== 0) && !manageForm.reason.trim()) {
+      toast.error('Alasan wajib diisi saat memblokir akun atau mengubah saldo poin!');
+      return;
+    }
+
     setManageLoading(true);
     try {
       await api.put(`/admin/customers/${selectedCustomer.id}`, {
         isActive: manageForm.isActive,
         currentTier: manageForm.currentTier,
-        pointsAdjustment: manageForm.pointsAdjustment ? Number(manageForm.pointsAdjustment) : undefined
+        pointsAdjustment: adjustNum !== 0 ? adjustNum : undefined,
+        reason: manageForm.reason.trim() || undefined
       });
-      toast.success('Data pelanggan berhasil diperbarui');
+      toast.success('Data pelanggan berhasil diperbarui & tercatat di Audit Log');
       setShowManageModal(false);
-      fetchCustomers(search);
+      fetchCustomers(search, statusFilter);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Gagal memperbarui data pelanggan');
     } finally {
@@ -112,8 +147,8 @@ export default function CustomerList() {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between">
-        <form onSubmit={handleSearch} className="relative w-full max-w-md">
+      <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        <form onSubmit={handleSearch} className="relative w-full md:max-w-md">
           <FiSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
           <input 
             type="text"
@@ -123,8 +158,30 @@ export default function CustomerList() {
             className="w-full pl-11 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
           />
         </form>
-        <div className="text-sm text-gray-500 font-medium">
-          Total: {customers.length} Pelanggan
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { key: 'ALL', label: 'Semua' },
+            { key: 'ACTIVE', label: 'Aktif' },
+            { key: 'BLOCKED', label: 'Diblokir' },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setStatusFilter(tab.key)}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                statusFilter === tab.key
+                  ? tab.key === 'BLOCKED'
+                    ? 'bg-red-600 text-white'
+                    : 'bg-blue-600 text-white'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+          <span className="text-sm text-gray-500 font-medium ml-2">
+            Total: {customers.length}
+          </span>
         </div>
       </div>
 
@@ -195,12 +252,21 @@ export default function CustomerList() {
                       Rp {customer.totalSpent?.toLocaleString('id-ID')}
                     </td>
                     <td className="px-6 py-4 text-center">
-                      <button 
-                        onClick={() => handleOpenManage(customer)}
-                        className="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-1.5 rounded-lg font-medium text-sm transition-colors"
-                      >
-                        Kelola
-                      </button>
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          onClick={() => handleOpenActivity(customer)}
+                          className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-lg font-semibold text-xs transition-colors inline-flex items-center gap-1"
+                          title="Pantau riwayat pesanan, mutasi poin, dan ulasan"
+                        >
+                          <FiEye /> Pantau
+                        </button>
+                        <button 
+                          onClick={() => handleOpenManage(customer)}
+                          className="bg-gray-100 hover:bg-gray-200 text-gray-700 px-3.5 py-1.5 rounded-lg font-semibold text-xs transition-colors"
+                        >
+                          Kelola
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -334,7 +400,24 @@ export default function CustomerList() {
                     placeholder="Contoh: 100 atau -50"
                     className="w-full px-4 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
                   />
-                  <p className="text-xs text-gray-500 mt-1">Gunakan minus (-) untuk mengurangi poin, contoh: -50</p>
+                  <p className="text-xs text-gray-500 mt-1">Gunakan minus (-) untuk menarik/mengurangi poin, contoh: -100</p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+                    Alasan Perubahan{' '}
+                    {((!manageForm.isActive && Boolean(selectedCustomer?.isActive)) || Number(manageForm.pointsAdjustment || 0) !== 0) && (
+                      <span className="text-red-600">* (Wajib)</span>
+                    )}
+                  </label>
+                  <textarea
+                    rows="2"
+                    value={manageForm.reason}
+                    onChange={(e) => setManageForm({...manageForm, reason: e.target.value})}
+                    placeholder="Cth: Penarikan poin karena ulasan spam / Blokir sementara indikasi penyalahgunaan"
+                    className="w-full px-4 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm"
+                  />
+                  <p className="text-[11px] text-gray-400 mt-1">Tercatat otomatis di Mutasi Poin &amp; Audit Log Owner.</p>
                 </div>
               </div>
 
@@ -355,6 +438,152 @@ export default function CustomerList() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Activity Monitoring Modal */}
+      {showActivityModal && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 md:p-6"
+          onClick={() => setShowActivityModal(false)}
+        >
+          <div
+            className="bg-white rounded-2xl w-full max-w-2xl max-h-[88vh] shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-5 border-b border-gray-100 flex justify-between items-center bg-gray-50/70 shrink-0">
+              <div>
+                <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2">
+                  <FiEye className="text-blue-600" /> Pemantauan Aktivitas Pelanggan
+                </h3>
+                {activityData?.customer && (
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {activityData.customer.fullName} ({activityData.customer.email}) • Saldo:{' '}
+                    <strong className="text-amber-600">{activityData.customer.rewardPoints || 0} Poin</strong>
+                  </p>
+                )}
+              </div>
+              <button
+                onClick={() => setShowActivityModal(false)}
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-100"
+              >
+                <FiX className="text-xl" />
+              </button>
+            </div>
+
+            {activityLoading || !activityData ? (
+              <div className="p-12 flex justify-center items-center">
+                <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600"></div>
+              </div>
+            ) : (
+              <>
+                <div className="flex border-b border-gray-100 px-5 pt-2 gap-2 bg-white shrink-0">
+                  {[
+                    { key: 'orders', label: `Pesanan (${activityData.recentOrders?.length || 0})`, icon: FiShoppingBag },
+                    { key: 'points', label: `Mutasi Poin (${activityData.pointHistory?.length || 0})`, icon: FiAward },
+                    { key: 'reviews', label: `Ulasan (${activityData.reviews?.length || 0})`, icon: FiStar },
+                  ].map((tab) => {
+                    const Icon = tab.icon;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setActivityTab(tab.key)}
+                        className={`px-3.5 py-2.5 text-xs font-bold border-b-2 transition-colors inline-flex items-center gap-1.5 ${
+                          activityTab === tab.key
+                            ? 'border-blue-600 text-blue-600'
+                            : 'border-transparent text-gray-500 hover:text-gray-700'
+                        }`}
+                      >
+                        <Icon /> {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="p-5 overflow-y-auto flex-1 space-y-3">
+                  {activityTab === 'orders' && (
+                    activityData.recentOrders?.length === 0 ? (
+                      <p className="text-sm text-gray-400 text-center py-8">Belum ada riwayat pesanan.</p>
+                    ) : (
+                      activityData.recentOrders.map((o) => (
+                        <div key={o.id} className="p-3.5 rounded-xl border border-gray-100 bg-gray-50/50 flex items-center justify-between gap-3">
+                          <div>
+                            <div className="font-bold text-gray-800 text-sm">{o.orderNumber}</div>
+                            <div className="text-xs text-gray-500 mt-0.5">
+                              {new Date(o.createdAt).toLocaleString('id-ID')} • {o.paymentMethod || '-'}
+                            </div>
+                          </div>
+                          <div className="text-right flex items-center gap-3">
+                            <div>
+                              <div className="font-bold text-sm text-gray-800">Rp {Number(o.totalAmount || 0).toLocaleString('id-ID')}</div>
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-700 uppercase">
+                                {o.status}
+                              </span>
+                            </div>
+                            <Link
+                              to={`/admin/orders/${o.id}`}
+                              className="p-2 rounded-lg bg-white border border-gray-200 text-blue-600 hover:bg-blue-50"
+                              title="Buka detail pesanan"
+                            >
+                              <FiExternalLink />
+                            </Link>
+                          </div>
+                        </div>
+                      ))
+                    )
+                  )}
+
+                  {activityTab === 'points' && (
+                    activityData.pointHistory?.length === 0 ? (
+                      <p className="text-sm text-gray-400 text-center py-8">Belum ada mutasi poin.</p>
+                    ) : (
+                      activityData.pointHistory.map((ph) => (
+                        <div key={ph.id} className="p-3.5 rounded-xl border border-gray-100 bg-gray-50/50 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-gray-800">{ph.description || '-'}</div>
+                            <div className="text-xs text-gray-400 mt-0.5">
+                              {new Date(ph.createdAt).toLocaleString('id-ID')}
+                            </div>
+                          </div>
+                          <span
+                            className={`text-sm font-bold whitespace-nowrap ${
+                              ph.type === 'EARNED' ? 'text-emerald-600' : 'text-red-600'
+                            }`}
+                          >
+                            {ph.type === 'EARNED' ? '+' : '-'}{Number(ph.points || 0).toLocaleString('id-ID')} pts
+                          </span>
+                        </div>
+                      ))
+                    )
+                  )}
+
+                  {activityTab === 'reviews' && (
+                    activityData.reviews?.length === 0 ? (
+                      <p className="text-sm text-gray-400 text-center py-8">Belum ada ulasan dari pelanggan ini.</p>
+                    ) : (
+                      activityData.reviews.map((rev) => (
+                        <div key={rev.id} className="p-3.5 rounded-xl border border-gray-100 bg-gray-50/50 space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-amber-600">
+                              {'★'.repeat(rev.rating || 0)} ({rev.rating}/5)
+                            </span>
+                            <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                              +{rev.pointsAwarded || 0} Poin
+                            </span>
+                          </div>
+                          <p className="text-sm text-gray-700">{rev.comment || '(Tanpa komentar)'}</p>
+                          <p className="text-[11px] text-gray-400">
+                            {new Date(rev.created_at).toLocaleString('id-ID')}
+                          </p>
+                        </div>
+                      ))
+                    )
+                  )}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

@@ -38,6 +38,7 @@ const {
   getCouriers,
   toggleCourier,
   completePickup,
+  recordManualBankPayment,
 } = require('../controllers/adminController');
 
 const {
@@ -88,6 +89,7 @@ router.put('/orders/:id/status', updateOrderStatus);
 router.put('/orders/:id/tracking', updateOrderTracking);
 router.put('/orders/:id/pickup', requestPickup);
 router.put('/orders/:id/complete-pickup', completePickup);
+router.post('/orders/:id/manual-payment', recordManualBankPayment);
 router.put('/orders/:id/cancel', cancelOrder);
 router.get('/orders/export/csv', exportOrders);
 
@@ -160,6 +162,7 @@ router.put('/settings', settingsController.updateSettings);
 
 // Rute untuk Customer & CRM
 router.get('/customers', customerController.getCustomers);
+router.get('/customers/:id/activity', customerController.getCustomerActivity);
 router.post('/customers/promo', customerController.sendPromoEmail);
 router.put('/customers/:id', customerController.updateCustomer);
 

@@ -8,7 +8,7 @@ import useAuthStore from '../store/authStore';
 import useUIStore from '../store/uiStore';
 import { toast } from 'react-toastify';
 import SEOHead from '../components/SEOHead';
-import { FiCheckCircle, FiAlertCircle } from 'react-icons/fi';
+import { FiCheckCircle, FiAlertCircle, FiZoomIn, FiX, FiExternalLink } from 'react-icons/fi';
 import PageTransition from '../components/PageTransition';
 import { useTranslation } from 'react-i18next';
 import ShippingMethodSelector from '../components/checkout/ShippingMethodSelector';
@@ -39,6 +39,7 @@ export default function CheckoutSablon() {
   const [exchangeRate, setExchangeRate] = useState(10);
   const [maxDiscountPercent, setMaxDiscountPercent] = useState(50);
   const [processing, setProcessing] = useState(false);
+  const [zoomImage, setZoomImage] = useState(null);
 
   // SHIPPING STATES
   const [deliveryType, setDeliveryType] = useState('SHIPPING'); // 'SHIPPING' or 'PICKUP'
@@ -118,9 +119,10 @@ export default function CheckoutSablon() {
     setSelectedShipping(null);
     
     try {
-      // Create items array using productTypeForSablon as productName
+      // Kirim productId & productName agar backend membaca weight_gram asli produk dari database + buffer dinamis 50g/250g
       const items = (requestData?.designRequests || []).map(dr => ({
-        productName: dr.productTypeForSablon,
+        productId: dr.productTypeForSablon,
+        productName: dr.productName || dr.productTypeForSablon,
         quantity: dr.quantity || 1
       }));
       
@@ -213,20 +215,27 @@ export default function CheckoutSablon() {
   const dpAmount = Math.ceil(estimatedTotal / 2);
   const selectedAmount = paymentType === 'FULL' ? estimatedTotal : dpAmount;
   
-  let estimatedWeight = 350; // buffer
+  // Rumus berat dinamis seragam dengan Backend & Admin (weight_gram DB x Qty + Buffer 50g < 3 pcs / 250g >= 3 pcs)
+  let totalSablonQty = 0;
+  let itemsBaseWeight = 0;
   if (requestData?.designRequests) {
     requestData.designRequests.forEach(dr => {
-      let weight = 250;
-      if (dr.productTypeForSablon) {
-        const nameStr = dr.productTypeForSablon.toLowerCase();
+      const qty = Number(dr.quantity) || 1;
+      totalSablonQty += qty;
+      let weight = Number(dr.productWeightGram) || 0;
+      if (!weight) {
+        weight = 250;
+        const nameStr = String(dr.productName || dr.productTypeForSablon || '').toLowerCase();
         if (nameStr.includes('topi')) weight = 100;
         else if (nameStr.includes('tas') || nameStr.includes('spunbond') || nameStr.includes('tote') || nameStr.includes('goodie')) weight = 150;
         else if (nameStr.includes('lanyard') || nameStr.includes('id card')) weight = 50;
         else if (nameStr.includes('jaket') || nameStr.includes('hoodie') || nameStr.includes('sweater')) weight = 500;
       }
-      estimatedWeight += weight * (dr.quantity || 1);
+      itemsBaseWeight += weight * qty;
     });
   }
+  const sablonPackagingBuffer = totalSablonQty > 0 ? 50 : 0;
+  const estimatedWeight = itemsBaseWeight + sablonPackagingBuffer || 50;
   
   let pointsDiscount = 0;
   let finalAmount = selectedAmount;
@@ -267,9 +276,32 @@ export default function CheckoutSablon() {
                   <div className="space-y-4">
                     {requestData.designRequests.map((design, index) => (
                       <div key={design.id} className="border-b border-gray-200 dark:border-gray-700 pb-6 mb-6 last:border-0 last:pb-0 last:mb-0 flex gap-4">
-                        <div className="w-24 h-24 md:w-32 md:h-32 bg-gray-100 dark:bg-gray-800 rounded-lg overflow-hidden flex-shrink-0">
+                        <div className="w-24 h-24 md:w-32 md:h-32 bg-gray-100 dark:bg-gray-800 rounded-lg overflow-hidden flex-shrink-0 relative group">
                           {design.mockupPreviewUrl || design.designFileUrl ? (
-                            <img src={design.mockupPreviewUrl || design.designFileUrl} alt={design.designTitle} className="w-full h-full object-cover" />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setZoomImage({
+                                  url: design.mockupPreviewUrl || design.designFileUrl,
+                                  title: design.designTitle || `Mockup Final #${index + 1}`,
+                                })
+                              }
+                              className="w-full h-full block relative cursor-zoom-in focus:outline-none"
+                              title="Klik untuk lihat mockup ukuran penuh"
+                            >
+                              <img
+                                src={design.mockupPreviewUrl || design.designFileUrl}
+                                alt={design.designTitle}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                              <span className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex flex-col items-center justify-center text-white opacity-0 group-hover:opacity-100">
+                                <FiZoomIn className="text-xl mb-0.5" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider">Perbesar</span>
+                              </span>
+                              <span className="absolute bottom-1.5 right-1.5 bg-black/65 text-white p-1 rounded-md shadow-sm pointer-events-none group-hover:opacity-0 transition-opacity">
+                                <FiZoomIn className="text-xs" />
+                              </span>
+                            </button>
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-xs text-gray-400">No Image</div>
                           )}
@@ -286,9 +318,26 @@ export default function CheckoutSablon() {
                             <p><span className="font-semibold text-gray-800 dark:text-gray-300">Ukuran Sablon:</span> {design.printSize}</p>
                             <p><span className="font-semibold text-gray-800 dark:text-gray-300">Ukuran Baju/Tas:</span> {design.sizeBreakdown}</p>
                             
-                            <p className="col-span-1 md:col-span-2 pt-2 border-t border-gray-100 dark:border-gray-800 mt-2">
-                              <span className="font-semibold text-gray-800 dark:text-gray-300">Harga Disetujui:</span> <span className="text-aria-maroon dark:text-amber-400 font-bold">Rp {Number(design.estimatedPrice || 0).toLocaleString('id-ID')}</span>
+                            <p className="col-span-1 md:col-span-2 pt-2 border-t border-gray-100 dark:border-gray-800 mt-2 flex flex-wrap justify-between gap-2">
+                              <span>
+                                <span className="font-semibold text-gray-800 dark:text-gray-300">Harga Disetujui:</span>{' '}
+                                <span className="text-aria-maroon dark:text-amber-400 font-bold">Rp {Number(design.estimatedPrice || 0).toLocaleString('id-ID')}</span>
+                              </span>
+                              {design.deadline && (
+                                <span className="text-xs text-gray-600 dark:text-gray-400">
+                                  <span className="font-semibold text-gray-800 dark:text-gray-300">Target Selesai:</span>{' '}
+                                  {new Date(design.deadline).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
+                                </span>
+                              )}
                             </p>
+                            {design.adminReviewNote && (
+                              <div className="col-span-1 md:col-span-2 mt-2 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 whitespace-pre-line leading-relaxed">
+                                <div className="font-bold uppercase tracking-wider text-[10px] text-amber-700 dark:text-amber-400 mb-1">
+                                  Rincian & Catatan Review Admin
+                                </div>
+                                {design.adminReviewNote}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -313,8 +362,14 @@ export default function CheckoutSablon() {
                 {deliveryType === 'SHIPPING' && (
                   <div className="space-y-6">
                     <div className="p-4 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg">
-                      <p className="text-xs text-gray-500 uppercase tracking-widest mb-1">Total Berat Paket Aktual</p>
-                      <p className="text-sm font-semibold text-aria-charcoal dark:text-white">{estimatedWeight.toLocaleString('id-ID')} Gram <span className="font-normal text-gray-400">({(estimatedWeight/1000).toFixed(1)} Kg)</span></p>
+                      <p className="text-xs text-gray-500 uppercase tracking-widest mb-1">Total Berat Paket Aktual (Termasuk Packing)</p>
+                      <p className="text-sm font-semibold text-aria-charcoal dark:text-white">
+                        {estimatedWeight.toLocaleString('id-ID')} Gram{' '}
+                        <span className="font-normal text-gray-400">({(estimatedWeight / 1000).toFixed(2)} Kg)</span>
+                      </p>
+                      <p className="text-[11px] text-gray-500 mt-1">
+                        Berat Produk: {itemsBaseWeight.toLocaleString('id-ID')}g + Packing Polymailer: {sablonPackagingBuffer}g
+                      </p>
                     </div>
                     <form className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div>
@@ -499,6 +554,51 @@ export default function CheckoutSablon() {
           </div>
         </div>
       </div>
+
+      {/* Lightbox Modal Zoom Mockup Final */}
+      {zoomImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 md:p-8"
+          onClick={() => setZoomImage(null)}
+        >
+          <div
+            className="relative max-w-4xl w-full bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-2xl border border-gray-200 dark:border-gray-800 flex flex-col max-h-[92vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-200 dark:border-gray-800">
+              <div className="min-w-0 pr-4">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-gray-400">Pratinjau Mockup Final</p>
+                <h4 className="font-bold text-sm md:text-base text-gray-900 dark:text-white truncate">{zoomImage.title}</h4>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={zoomImage.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700 flex items-center gap-1.5 transition-colors"
+                >
+                  Tab Baru <FiExternalLink className="text-xs" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setZoomImage(null)}
+                  className="p-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                  aria-label="Tutup pratinjau"
+                >
+                  <FiX className="text-lg" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 md:p-6 bg-gray-50 dark:bg-black/60 flex items-center justify-center overflow-auto">
+              <img
+                src={zoomImage.url}
+                alt={zoomImage.title}
+                className="max-h-[75vh] w-auto object-contain rounded-lg shadow-md"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </PageTransition>
   );
 }

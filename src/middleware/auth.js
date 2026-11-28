@@ -27,7 +27,9 @@ const authenticate = async (req, res, next) => {
     }
 
     if (!user.isActive) {
-      throw new AuthenticationError('Account is disabled');
+      throw new AuthenticationError(
+        'Akun Anda sedang dinonaktifkan/diblokir oleh Admin. Silakan hubungi Customer Service Arianation.'
+      );
     }
 
     req.user = user;

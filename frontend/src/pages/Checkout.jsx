@@ -53,6 +53,7 @@ export default function Checkout() {
 
   // NEW STATES FOR BITESHIP
   const [shippingRates, setShippingRates] = useState([]);
+  const [shippingWeightSummary, setShippingWeightSummary] = useState(null);
   const [selectedShipping, setSelectedShipping] = useState(null);
   const [fetchingRates, setFetchingRates] = useState(false);
   const [shippingError, setShippingError] = useState(null);
@@ -207,6 +208,9 @@ export default function Checkout() {
       
       const rates = res.data?.data?.pricing || [];
       setShippingRates(rates);
+      if (res.data?.data?.weightSummary) {
+        setShippingWeightSummary(res.data.data.weightSummary);
+      }
     } catch (err) {
       console.error('Failed to fetch shipping rates', err);
       setShippingError(err.response?.data?.message || t('errors.shippingError'));
@@ -603,6 +607,28 @@ export default function Checkout() {
                   </div>
                 ) : (
                   <>
+                    {!isSablonOrder && (() => {
+                      const totalQty = shippingWeightSummary?.totalQty || cartItems.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
+                      const itemsWeight = shippingWeightSummary?.itemsWeight ?? cartItems.reduce((sum, item) => sum + ((Number(item.weight) || 250) * (Number(item.quantity) || 1)), 0);
+                      const packagingBuffer = shippingWeightSummary?.packagingBuffer ?? (totalQty > 0 ? 50 : 0);
+                      const totalWeight = shippingWeightSummary?.totalWeight ?? (itemsWeight + packagingBuffer);
+                      return (
+                        <div className="mb-6 p-4 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg">
+                          <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1">
+                            {language === 'EN' ? 'Total Package Weight (Incl. Packaging)' : 'Total Berat Paket Aktual (Termasuk Packing)'}
+                          </p>
+                          <p className="text-sm font-semibold text-aria-charcoal dark:text-white">
+                            {totalWeight.toLocaleString('id-ID')} Gram{' '}
+                            <span className="font-normal text-gray-400">({(totalWeight / 1000).toFixed(2)} Kg)</span>
+                          </p>
+                          <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
+                            {language === 'EN'
+                              ? `Items: ${itemsWeight.toLocaleString('id-ID')}g + Polymailer Packaging: ${packagingBuffer}g`
+                              : `Berat Produk: ${itemsWeight.toLocaleString('id-ID')}g + Packing Polymailer: ${packagingBuffer}g`}
+                          </p>
+                        </div>
+                      );
+                    })()}
                     <div className="mb-8">
                       <ShippingMethodSelector 
                         deliveryType={deliveryType}

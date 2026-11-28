@@ -1,7 +1,46 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import api from '../../services/api';
-import { FiImage, FiCheckCircle, FiAlertCircle, FiX, FiMessageSquare, FiDollarSign } from 'react-icons/fi';
+import { FiImage, FiCheckCircle, FiAlertCircle, FiX, FiMessageSquare, FiDollarSign, FiLock, FiExternalLink } from 'react-icons/fi';
 import { toast } from 'react-toastify';
+
+const LOCKED_ORDER_STATUSES = [
+  'PAID_WAITING_APPROVAL',
+  'PROCESSING',
+  'IN_PRODUCTION',
+  'WAITING_FINAL_PAYMENT',
+  'READY_TO_SHIP',
+  'SHIPPED',
+  'DELIVERED',
+  'COMPLETED',
+  'REFUND_REQUESTED',
+  'REFUNDED',
+  'RETURNED',
+  'CANCELLED',
+];
+
+const ORDER_STATUS_LABELS = {
+  PAID_WAITING_APPROVAL: 'Menunggu Verifikasi',
+  PROCESSING: 'Diproses',
+  IN_PRODUCTION: 'Dalam Produksi',
+  WAITING_FINAL_PAYMENT: 'Menunggu Pelunasan',
+  READY_TO_SHIP: 'Siap Kirim / Packing',
+  SHIPPED: 'Dikirim',
+  DELIVERED: 'Terkirim',
+  COMPLETED: 'Selesai',
+  REFUND_REQUESTED: 'Ajuan Refund',
+  REFUNDED: 'Dana Dikembalikan',
+  RETURNED: 'Diretur',
+  CANCELLED: 'Dibatalkan',
+};
+
+const isDesignLocked = (req) => {
+  if (!req) return false;
+  if (req.isLocked) return true;
+  if (req.hasCompletedPayment || Number(req.totalPaid || 0) > 0) return true;
+  if (req.orderStatus && LOCKED_ORDER_STATUSES.includes(req.orderStatus)) return true;
+  return false;
+};
 
 export default function DesignReviewList() {
   const [requests, setRequests] = useState([]);
@@ -14,6 +53,7 @@ export default function DesignReviewList() {
   const [comments, setComments] = useState('');
   const [estimatedPrice, setEstimatedPrice] = useState('');
   const [hppPrice, setHppPrice] = useState('');
+  const [approvedDeadline, setApprovedDeadline] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [selectedFile, setSelectedFile] = useState(null);
@@ -54,11 +94,16 @@ export default function DesignReviewList() {
   };
 
   const openModal = (request, type) => {
+    if (isDesignLocked(request)) {
+      toast.error('Desain ini sudah terkunci karena pesanan sudah dibayar atau masuk tahap produksi/pengiriman.');
+      return;
+    }
     setSelectedRequest(request);
     setActionType(type);
     setComments('');
     setEstimatedPrice(request.estimatedPrice ? Math.round(Number(request.estimatedPrice)).toString() : '');
     setHppPrice('');
+    setApprovedDeadline(request.deadline ? new Date(request.deadline).toISOString().split('T')[0] : '');
     setSelectedFile(null);
   };
 
@@ -91,6 +136,7 @@ export default function DesignReviewList() {
         comments,
         estimatedPrice: (actionType === 'APPROVE' || actionType === 'APPROVE_WITH_FILE') ? estimatedPrice : null,
         hppPrice: (actionType === 'APPROVE' || actionType === 'APPROVE_WITH_FILE') ? hppPrice : null,
+        deadline: (actionType === 'APPROVE' || actionType === 'APPROVE_WITH_FILE') ? (approvedDeadline || null) : null,
         mockupPreviewUrl: uploadedUrl
       });
       
@@ -190,12 +236,18 @@ export default function DesignReviewList() {
                   <FiImage className="text-4xl mb-2" />
                   <span className="text-xs">File Tidak Ada</span>
                 </div>
-                <div className="absolute top-3 left-3">
+                <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 pr-3">
                   <span className={`text-xs px-2.5 py-1 font-bold rounded-md shadow-sm ${statusColors[req.status] || 'bg-gray-100'}`}>
                     {req.status}
                   </span>
-                  {req.reminderCount > 0 && req.status === 'APPROVED' && (
-                    <span className={`ml-2 text-[10px] px-2 py-0.5 font-bold rounded-full text-white shadow-sm ${req.reminderCount >= 4 ? 'bg-red-500' : 'bg-orange-500'}`}>
+                  {isDesignLocked(req) && (
+                    <span className="text-[11px] px-2 py-1 font-bold rounded-md shadow-sm bg-slate-900/90 text-amber-300 flex items-center gap-1">
+                      <FiLock className="text-[10px]" />
+                      {req.hasCompletedPayment ? 'Sudah Dibayar' : (ORDER_STATUS_LABELS[req.orderStatus] || req.orderStatus)}
+                    </span>
+                  )}
+                  {req.reminderCount > 0 && req.status === 'APPROVED' && !isDesignLocked(req) && (
+                    <span className={`text-[10px] px-2 py-0.5 font-bold rounded-full text-white shadow-sm ${req.reminderCount >= 4 ? 'bg-red-500' : 'bg-orange-500'}`}>
                       Diingatkan: {req.reminderCount}x
                     </span>
                   )}
@@ -226,6 +278,14 @@ export default function DesignReviewList() {
                     <p><span className="font-semibold text-gray-700">Ukuran Sablon:</span> {req.printSize || 'N/A'}</p>
                     <p><span className="font-semibold text-gray-700">Warna Produk:</span> {req.colorPreferences || 'N/A'}</p>
                     <p><span className="font-semibold text-gray-700">Ukuran Baju/Tas:</span> {req.sizeBreakdown || 'N/A'}</p>
+                    <p>
+                      <span className="font-semibold text-gray-700">Target Selesai (Request):</span>{' '}
+                      <span className="font-semibold text-amber-700">
+                        {req.deadline
+                          ? new Date(req.deadline).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
+                          : 'Belum ditentukan'}
+                      </span>
+                    </p>
                     <p className="pt-1 border-t border-gray-200 mt-1"><span className="font-semibold text-gray-800">Estimasi Sistem:</span> <span className="text-blue-700 font-bold">Rp {Number(req.estimatedPrice || 0).toLocaleString('id-ID')}</span></p>
                   </div>
                 </div>
@@ -270,7 +330,24 @@ export default function DesignReviewList() {
                 </div>
                 
                 <div className="pt-4 border-t border-gray-100 flex gap-2">
-                  {(req.status === 'SUBMITTED' || req.status === 'PENDING') ? (
+                  {isDesignLocked(req) ? (
+                    <div className="w-full flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                      <div className="flex items-center gap-1.5 text-slate-600 text-xs font-semibold min-w-0">
+                        <FiLock className="shrink-0 text-amber-600" />
+                        <span className="truncate" title={`Desain terkunci — Status Pesanan: ${ORDER_STATUS_LABELS[req.orderStatus] || req.orderStatus}`}>
+                          Terkunci • {ORDER_STATUS_LABELS[req.orderStatus] || (req.hasCompletedPayment ? 'Sudah Dibayar' : req.orderStatus)}
+                        </span>
+                      </div>
+                      {req.orderId && (
+                        <Link
+                          to={`/admin/orders/${req.orderId}`}
+                          className="shrink-0 text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-md transition-colors border border-blue-100"
+                        >
+                          Pesanan <FiExternalLink className="text-[11px]" />
+                        </Link>
+                      )}
+                    </div>
+                  ) : (req.status === 'SUBMITTED' || req.status === 'PENDING') ? (
                     <>
                       <button 
                         onClick={() => openModal(req, 'APPROVE')}
@@ -292,20 +369,27 @@ export default function DesignReviewList() {
                       </button>
                     </>
                   ) : req.status === 'APPROVED' ? (
-                    <>
-                      <button 
-                          onClick={() => openModal(req, 'CANCEL')}
-                          className="flex-1 py-2 bg-gray-100 text-gray-700 hover:bg-gray-200 font-bold text-xs rounded-lg flex items-center justify-center gap-1 transition-colors"
-                        >
-                          <FiX /> Batalkan
-                      </button>
-                      <button 
-                          onClick={() => openModal(req, 'APPROVE_WITH_FILE')}
-                          className="flex-1 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold text-xs rounded-lg flex flex-col items-center justify-center transition-colors border border-blue-200"
-                        >
-                          Upload Final
-                      </button>
-                    </>
+                    <div className="w-full space-y-2">
+                      <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200/70 rounded-md px-2.5 py-1 text-center font-medium">
+                        Menunggu pembayaran customer • Masih bisa revisi mockup/harga
+                      </p>
+                      <div className="flex gap-2">
+                        <button 
+                            onClick={() => openModal(req, 'CANCEL')}
+                            className="flex-1 py-2 bg-gray-100 text-gray-700 hover:bg-gray-200 font-bold text-xs rounded-lg flex items-center justify-center gap-1 transition-colors"
+                            title="Batalkan penawaran desain sebelum customer membayar"
+                          >
+                            <FiX /> Batalkan
+                        </button>
+                        <button 
+                            onClick={() => openModal(req, 'APPROVE_WITH_FILE')}
+                            className="flex-1 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold text-xs rounded-lg flex flex-col items-center justify-center transition-colors border border-blue-200"
+                            title="Perbarui mockup final, harga, atau deadline sebelum customer membayar"
+                          >
+                            Update Mockup
+                        </button>
+                      </div>
+                    </div>
                   ) : (
                     <>
                       <button disabled className="flex-1 py-2 bg-gray-50 text-gray-400 font-medium text-xs rounded-lg cursor-not-allowed">
@@ -315,8 +399,9 @@ export default function DesignReviewList() {
                          <button 
                             onClick={() => openModal(req, 'APPROVE_WITH_FILE')}
                             className="flex-1 py-2 bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold text-xs rounded-lg flex items-center justify-center transition-colors border border-blue-200"
+                            title="Upload mockup final hasil revisi dan setujui desain"
                           >
-                            Upload Final
+                            Update Mockup
                         </button>
                       )}
                     </>
@@ -334,7 +419,7 @@ export default function DesignReviewList() {
           <div className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] shadow-2xl flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className={`p-5 border-b border-gray-100 flex justify-between items-center shrink-0 ${['APPROVE', 'APPROVE_WITH_FILE'].includes(actionType) ? 'bg-green-50' : actionType === 'REJECT' ? 'bg-red-50' : actionType === 'CANCEL' ? 'bg-gray-100' : 'bg-orange-50'}`}>
               <h3 className={`text-lg font-bold flex items-center gap-2 ${['APPROVE', 'APPROVE_WITH_FILE'].includes(actionType) ? 'text-green-800' : actionType === 'REJECT' ? 'text-red-800' : actionType === 'CANCEL' ? 'text-gray-800' : 'text-orange-800'}`}>
-                {['APPROVE', 'APPROVE_WITH_FILE'].includes(actionType) ? <><FiCheckCircle /> {actionType === 'APPROVE_WITH_FILE' ? 'Upload Final & Setujui' : 'Setujui & Beri Harga'}</> : actionType === 'REJECT' ? <><FiX /> Tolak Desain</> : actionType === 'CANCEL' ? <><FiX /> Batalkan Penawaran</> : <><FiAlertCircle /> Minta Revisi Desain</>}
+                {['APPROVE', 'APPROVE_WITH_FILE'].includes(actionType) ? <><FiCheckCircle /> {actionType === 'APPROVE_WITH_FILE' ? 'Update Mockup Final & Penawaran' : 'Setujui & Beri Harga'}</> : actionType === 'REJECT' ? <><FiX /> Tolak Desain</> : actionType === 'CANCEL' ? <><FiX /> Batalkan Penawaran</> : <><FiAlertCircle /> Minta Revisi Desain</>}
               </h3>
               <button onClick={closeModal} className="text-gray-400 hover:text-gray-700">
                 <FiX className="text-xl" />
@@ -398,6 +483,42 @@ export default function DesignReviewList() {
                         />
                       </div>
                       <p className="text-[10px] text-gray-500 mt-1">Sistem menyarankan estimasi awal: <strong className="text-gray-700">Rp {Number(selectedRequest.estimatedPrice || 0).toLocaleString('id-ID')}</strong></p>
+                      {(() => {
+                        const initialEst = Math.round(Number(selectedRequest.estimatedPrice || 0));
+                        const finalEst = Math.round(Number(estimatedPrice || 0));
+                        const diff = finalEst - initialEst;
+                        if (initialEst > 0 && finalEst > 0 && diff !== 0) {
+                          return (
+                            <div className={`mt-2 p-2.5 rounded-lg text-xs font-semibold border ${diff > 0 ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
+                              Selisih Penyesuaian Harga: {diff > 0 ? '+' : '-'}Rp {Math.abs(diff).toLocaleString('id-ID')}
+                              <span className="block text-[10px] font-normal mt-0.5">
+                                Wajib isi alasan penyesuaian di kolom Catatan di bawah agar tercetak jelas di Nota/Invoice customer.
+                              </span>
+                            </div>
+                          );
+                        }
+                        return null;
+                      })()}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1">Tanggal Selesai Disepakati (Deadline Final)</label>
+                      <input
+                        type="date"
+                        value={approvedDeadline}
+                        min={new Date().toISOString().split('T')[0]}
+                        onChange={(e) => setApprovedDeadline(e.target.value)}
+                        className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
+                      />
+                      <p className="text-[10px] text-gray-500 mt-1">
+                        Request awal customer:{' '}
+                        <strong className="text-gray-700">
+                          {selectedRequest.deadline
+                            ? new Date(selectedRequest.deadline).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
+                            : '-'}
+                        </strong>
+                        . Ubah tanggal di atas jika antrian padat (setelah konfirmasi ke customer).
+                      </p>
                     </div>
 
                     {Number(hppPrice) > 0 && Number(estimatedPrice) > 0 && (
@@ -414,19 +535,43 @@ export default function DesignReviewList() {
                   </div>
                 )}
 
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-1.5 flex items-center gap-1">
-                    <FiMessageSquare /> {['APPROVE', 'APPROVE_WITH_FILE'].includes(actionType) ? 'Catatan (Opsional)' : actionType === 'REVISE' ? 'Detail Revisi (Wajib)' : 'Alasan (Wajib)'}
-                  </label>
-                  <textarea 
-                    required={!['APPROVE', 'APPROVE_WITH_FILE'].includes(actionType)}
-                    rows="4"
-                    value={comments}
-                    onChange={(e) => setComments(e.target.value)}
-                    placeholder={['APPROVE', 'APPROVE_WITH_FILE'].includes(actionType) ? "Catatan untuk customer..." : actionType === 'REVISE' ? "Beri tahu customer bagian mana yang harus direvisi..." : "Berikan alasan pembatalan/penolakan..."}
-                    className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none"
-                  ></textarea>
-                </div>
+                {(() => {
+                  const isApproveAction = ['APPROVE', 'APPROVE_WITH_FILE'].includes(actionType);
+                  const isPriceChanged =
+                    isApproveAction &&
+                    Math.round(Number(estimatedPrice || 0)) !== Math.round(Number(selectedRequest.estimatedPrice || 0));
+                  const isNoteRequired = !isApproveAction || isPriceChanged;
+                  return (
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-700 mb-1.5 flex items-center gap-1">
+                        <FiMessageSquare />{' '}
+                        {isApproveAction
+                          ? isPriceChanged
+                            ? 'Alasan Penyesuaian Harga (Wajib untuk Nota)'
+                            : 'Catatan (Opsional)'
+                          : actionType === 'REVISE'
+                          ? 'Detail Revisi (Wajib)'
+                          : 'Alasan (Wajib)'}
+                      </label>
+                      <textarea 
+                        required={isNoteRequired}
+                        rows="4"
+                        value={comments}
+                        onChange={(e) => setComments(e.target.value)}
+                        placeholder={
+                          isPriceChanged
+                            ? "Jelaskan alasan perubahan harga untuk nota customer (contoh: Ukuran desain di mockup melebihi standar A3/A4, sehingga biaya cetak disesuaikan)..."
+                            : isApproveAction
+                            ? "Catatan untuk customer..."
+                            : actionType === 'REVISE'
+                            ? "Beri tahu customer bagian mana yang harus direvisi..."
+                            : "Berikan alasan pembatalan/penolakan..."
+                        }
+                        className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none"
+                      ></textarea>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="pt-2 flex gap-3">

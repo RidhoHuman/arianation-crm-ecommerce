@@ -186,17 +186,20 @@ export default function About() {
           </section>
 
           {/* Vision Section */}
-          <section className="mb-20 relative overflow-hidden rounded-lg">
-            {/* Background Image */}
+          <section className="mb-20 relative overflow-hidden rounded-lg bg-aria-charcoal">
+            {/* Background Image (Local Arianation Store Asset — anti-404) */}
             <div className="absolute inset-0">
               <img
-                src="https://images.unsplash.com/photo-1518063009955-46f3630f40d3?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80"
+                src="/store-interiror.jfif"
                 alt="Community Vision"
                 className="w-full h-full object-cover"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
               />
             </div>
             {/* Dark Overlay */}
-            <div className="absolute inset-0 bg-black/80"></div>
+            <div className="absolute inset-0 bg-gradient-to-br from-black/85 via-black/75 to-black/85"></div>
 
             {/* Content */}
             <div className="relative z-10 px-8 py-16 md:py-24 max-w-3xl mx-auto text-center text-white">

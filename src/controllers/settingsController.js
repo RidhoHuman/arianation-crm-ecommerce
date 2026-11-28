@@ -41,6 +41,25 @@ const getSettings = async (req, res, next) => {
       settingsObj.shipping_returns_info_en =
         'Shipping: Nationwide delivery across Indonesia via official partner couriers (JNE, J&T, SiCepat, IDexpress, etc.) calculated automatically based on product weight at checkout, or free In-Store Pickup (Malang).\n\nReturns & Refunds: Return or refund requests are accepted within 3x24 hours (up to 7 days) after delivery if there is a manufacturing defect or wrong item/size shipped (unboxing video required, item must be unworn with tags attached).';
     }
+    if (!settingsObj.whatsapp_business_number) {
+      settingsObj.whatsapp_business_number = '6285649697970';
+    }
+    if (!settingsObj.whatsapp_consultation_message_id) {
+      settingsObj.whatsapp_consultation_message_id =
+        'Halo Admin Arianation, saya ingin konsultasi gratis mengenai pemesanan Custom Sablon (bahan, teknik sablon, & estimasi harga).';
+    }
+    if (!settingsObj.whatsapp_consultation_message_en) {
+      settingsObj.whatsapp_consultation_message_en =
+        'Hello Arianation Team, I would like a free consultation regarding Custom Screen Printing (materials, print techniques, & pricing estimate).';
+    }
+    if (!settingsObj.sablon_deadline_note_id) {
+      settingsObj.sablon_deadline_note_id =
+        'Tanggal ini merupakan pengajuan estimasi awal (hari kerja Senin–Sabtu, tidak termasuk hari Minggu/libur nasional & waktu pengiriman). Jadwal selesai final baru mengikat setelah dikonfirmasi Admin pada tahap Review Desain sebelum pembayaran.';
+    }
+    if (!settingsObj.sablon_deadline_note_en) {
+      settingsObj.sablon_deadline_note_en =
+        'This date is an initial requested estimate (working days Mon–Sat, excluding Sundays/public holidays & shipping time). The final completion date is confirmed by our Admin during Design Review before payment.';
+    }
 
     sendSuccess(res, settingsObj, 'Berhasil mengambil pengaturan toko');
   } catch (error) {

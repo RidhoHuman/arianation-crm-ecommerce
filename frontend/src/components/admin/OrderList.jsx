@@ -92,72 +92,23 @@ export default function OrderList() {
 
   const getActionButtons = (order) => {
     const isLoading = actionLoading[order.id];
+    const canCancelFromList = ['PENDING', 'CONFIRMED'].includes(order.status);
     return (
       <div className="flex flex-wrap gap-2">
         <button
           onClick={() => navigate(`/admin/orders/${order.id}`)}
-          className="rounded-full bg-gray-100 border border-gray-300 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-200"
+          className="rounded-full bg-aria-charcoal px-4 py-2 text-xs font-semibold text-white hover:bg-aria-maroon transition-colors"
         >
-          Detail
+          Kelola / Detail
         </button>
-        {order.status === 'PENDING' && (
-          <>
-            <button
-              type="button"
-              onClick={() => updateOrder(order.id, 'CONFIRMED')}
-              disabled={isLoading}
-              className="rounded-full bg-aria-charcoal px-3 py-2 text-xs font-semibold text-white hover:bg-aria-maroon disabled:opacity-60"
-            >
-              Konfirmasi
-            </button>
-            <button
-              type="button"
-              onClick={() => cancelOrder(order.id)}
-              disabled={isLoading}
-              className="rounded-full bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
-            >
-              Batal
-            </button>
-          </>
-        )}
-        {order.status === 'CONFIRMED' && (
-          <>
-            <button
-              type="button"
-              onClick={() => updateOrder(order.id, 'SHIPPED')}
-              disabled={isLoading}
-              className="rounded-full bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
-            >
-              Kirim
-            </button>
-            <button
-              type="button"
-              onClick={() => cancelOrder(order.id)}
-              disabled={isLoading}
-              className="rounded-full bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
-            >
-              Batal
-            </button>
-          </>
-        )}
-        {order.status === 'SHIPPED' && (
+        {canCancelFromList && (
           <button
             type="button"
-            onClick={() => updateOrder(order.id, 'DELIVERED')}
+            onClick={() => cancelOrder(order.id)}
             disabled={isLoading}
-            className="rounded-full bg-green-600 px-3 py-2 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-60"
+            className="rounded-full bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60 transition-colors"
           >
-            Selesai
-          </button>
-        )}
-        {order.status === 'DELIVERED' && (
-          <button
-            type="button"
-            onClick={() => updateOrder(order.id, 'COMPLETED')}
-            disabled={isLoading}
-            className="rounded-full bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
-          >
-            Pesanan Diterima
+            Batal
           </button>
         )}
       </div>
@@ -229,10 +180,16 @@ export default function OrderList() {
             <tbody>
               {orders.map((order) => {
                 let itemsSummary = '—';
+                let totalItems = 0;
                 if (order.items && order.items.length > 0) {
                   itemsSummary = order.items.map(i => `${i.quantity}x ${i.productName}`).join(', ');
+                  totalItems = order.items.reduce((s, i) => s + Number(i.quantity || 0), 0);
+                } else if (order.designRequests && order.designRequests.length > 0) {
+                  itemsSummary = order.designRequests
+                    .map(dr => `${dr.quantity || 1}x Custom Sablon - ${dr.designTitle || 'Desain'}`)
+                    .join(', ');
+                  totalItems = order.designRequests.reduce((s, dr) => s + Number(dr.quantity || 0), 0);
                 }
-                const totalItems = order.items ? order.items.reduce((s, i) => s + i.quantity, 0) : 0;
                 
                 return (
                   <tr key={order.id} className="border-t border-gray-200 bg-white">

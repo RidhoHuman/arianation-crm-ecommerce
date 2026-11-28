@@ -6,6 +6,8 @@ import api from '../services/api';
 import useAuthStore from '../store/authStore';
 import ReviewModal from '../components/ReviewModal';
 import { useTranslation } from 'react-i18next';
+import { FiZoomIn, FiX, FiExternalLink } from 'react-icons/fi';
+import { computeOrderFinancials, computeSablonItemBreakdown } from '../utils/orderTotals';
 
 
 export default function OrderTracking() {
@@ -19,6 +21,8 @@ export default function OrderTracking() {
   const [reviewedProductIds, setReviewedProductIds] = useState(new Set());
   const [uploadingRevision, setUploadingRevision] = useState(false);
   const [completingOrder, setCompletingOrder] = useState(false);
+  const [zoomImage, setZoomImage] = useState(null);
+  const [maxReviewPoints, setMaxReviewPoints] = useState(100);
   
   // Refund states
   const [refundModalOpen, setRefundModalOpen] = useState(false);
@@ -30,6 +34,7 @@ export default function OrderTracking() {
   const [refundError, setRefundError] = useState('');
   
   const { t, i18n } = useTranslation('translation');
+  const isEn = String(i18n.language || '').toUpperCase().startsWith('EN');
   const currentUser = useAuthStore((s) => s.user);
 
   const handleCopyLink = () => {
@@ -37,6 +42,18 @@ export default function OrderTracking() {
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
+
+  useEffect(() => {
+    api.get('/settings')
+      .then((res) => {
+        const s = res.data?.data || {};
+        const imgPts = Number(s.review_image_points || 0);
+        const txtPts = Number(s.review_text_points || 0);
+        const best = Math.max(imgPts, txtPts);
+        if (best > 0) setMaxReviewPoints(best);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     // Jangan re-fetch tanpa token saat proses logout (ketika order sudah ter-load dan currentUser berubah jadi null)
@@ -56,7 +73,11 @@ export default function OrderTracking() {
           savedContact ? { params: { contact: savedContact } } : undefined
         );
         if (!isMounted) return;
-        setOrder(res.data.data || res.data);
+        const fetchedOrder = res.data.data || res.data;
+        setOrder(fetchedOrder);
+        if (Array.isArray(fetchedOrder?.reviewedProductIds)) {
+          setReviewedProductIds(new Set(fetchedOrder.reviewedProductIds));
+        }
         setLoading(false);
       } catch (err) {
         if (!isMounted) return;
@@ -357,22 +378,51 @@ export default function OrderTracking() {
               </div>
             )}
 
-            {/* Complete Order Action Box */}
+            {/* Complete Order / Refund Action Box (Shopee/Tokopedia Style — 2 pilihan berdampingan sebelum selesai) */}
             {['SHIPPED', 'DELIVERED', 'READY_FOR_DELIVERY'].includes(order.status) && (!order.userId || order.userId === currentUser?.id) && (
-              <div className="bg-emerald-50 dark:bg-emerald-900/20 text-emerald-900 dark:text-emerald-400 p-8 border border-emerald-200 dark:border-emerald-700/50 flex flex-col sm:flex-row justify-between items-center gap-4">
-                <div>
-                  <h3 className="font-display text-lg uppercase tracking-widest mb-1">Pesanan Diterima</h3>
-                  <p className="text-xs leading-relaxed uppercase tracking-widest text-emerald-700 dark:text-emerald-300">
-                    Jika pesanan telah Anda terima dengan baik, silakan konfirmasi untuk menyelesaikan pesanan dan mendapatkan Poin Reward.
-                  </p>
+              <div className="bg-emerald-50 dark:bg-emerald-900/20 text-emerald-900 dark:text-emerald-400 p-6 md:p-8 border border-emerald-200 dark:border-emerald-700/50 space-y-4">
+                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                  <div>
+                    <h3 className="font-display text-lg uppercase tracking-widest mb-1">
+                      {isEn ? 'Package Receipt Confirmation' : 'Konfirmasi Penerimaan Paket'}
+                    </h3>
+                    <p className="text-xs leading-relaxed uppercase tracking-widest text-emerald-700 dark:text-emerald-300">
+                      {isEn ? (
+                        <>Please inspect your items first. If everything is in good condition, click <strong>Order Received</strong> to complete the order &amp; claim Reward Points. If there is any defect or issue, click <strong>Request Refund</strong> before completing the order.</>
+                      ) : (
+                        <>Periksa kondisi barang terlebih dahulu. Jika sudah sesuai, klik <strong>Pesanan Diterima</strong> untuk menyelesaikan pesanan &amp; klaim Poin Reward. Jika ada cacat/kendala, klik <strong>Ajukan Refund</strong> sebelum menyelesaikan pesanan.</>
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setRefundModalOpen(true)}
+                      className="bg-white dark:bg-black border border-red-600 text-red-600 hover:bg-red-600 hover:text-white px-5 py-3 text-xs font-bold uppercase tracking-widest transition-colors whitespace-nowrap"
+                    >
+                      {isEn ? 'Request Refund' : 'Ajukan Refund'}
+                    </button>
+                    <button 
+                      onClick={handleCompleteOrder}
+                      disabled={completingOrder}
+                      className="bg-emerald-600 text-white hover:bg-emerald-700 px-6 py-3 text-xs font-bold uppercase tracking-widest transition-colors whitespace-nowrap disabled:opacity-50"
+                    >
+                      {completingOrder
+                        ? (isEn ? 'Processing...' : 'Memproses...')
+                        : (isEn ? 'Order Received' : 'Pesanan Diterima')}
+                    </button>
+                  </div>
                 </div>
-                <button 
-                  onClick={handleCompleteOrder}
-                  disabled={completingOrder}
-                  className="bg-emerald-600 text-white hover:bg-emerald-700 px-6 py-3 text-xs font-bold uppercase tracking-widest transition-colors inline-block text-center whitespace-nowrap disabled:opacity-50"
-                >
-                  {completingOrder ? 'Memproses...' : 'Pesanan Diterima'}
-                </button>
+                <div className="bg-amber-50 dark:bg-amber-900/25 border border-amber-300 dark:border-amber-700/60 p-3.5 text-amber-900 dark:text-amber-200 text-xs leading-relaxed">
+                  <strong className="uppercase tracking-wider block mb-0.5">
+                    {isEn ? '⚠️ IMPORTANT — UNBOXING VIDEO REQUIRED:' : '⚠️ PENTING — WAJIB VIDEO UNBOXING:'}
+                  </strong>
+                  {isEn ? (
+                    <>When opening your package, please record an <strong>uncut unboxing video starting from the sealed package</strong> along with <strong>clear photos</strong> of any damage or discrepancy. Without valid unboxing documentation, the producer (Arianation) is not responsible for damage or missing-item claims.</>
+                  ) : (
+                    <>Saat membuka paket, harap selalu merekam <strong>video unboxing (tanpa jeda/cut dari paket masih tersegel)</strong> serta mengambil <strong>foto jelas</strong> apabila terdapat kerusakan atau ketidaksesuaian. Tanpa adanya dokumentasi unboxing yang valid, pihak produsen (Arianation) tidak bertanggung jawab atas klaim kerusakan/kekurangan barang.</>
+                  )}
+                </div>
               </div>
             )}
 
@@ -393,7 +443,7 @@ export default function OrderTracking() {
               <div>
                 <p className="text-xs font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-1">{t('orderTracking.date')}</p>
                 <p className="text-sm font-medium uppercase tracking-widest dark:text-gray-300">
-                  {new Intl.DateTimeFormat(i18n.language === 'EN' ? 'en-US' : 'id-ID', { dateStyle: 'long' }).format(new Date(order.createdAt))}
+                  {new Intl.DateTimeFormat(isEn ? 'en-US' : 'id-ID', { dateStyle: 'long' }).format(new Date(order.createdAt))}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-4">
@@ -408,11 +458,17 @@ export default function OrderTracking() {
                     ${order.status === 'DELIVERED' ? 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-400 colorblind:bg-aria-cb-success colorblind:text-white' : ''}
                     ${!['PENDING','CONFIRMED','PROCESSING','SHIPPED','DELIVERED','IN_PRODUCTION','WAITING_FINAL_PAYMENT','READY_TO_SHIP'].includes(order.status) ? 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300' : ''}
                   `}>
-                    {order.orderNumber?.startsWith('SAB-') && currentDesignReq?.status === 'REVISION_REQUESTED' ? 'REVISI DIBUTUHKAN' : (order.status === 'CONFIRMED' ? 'MENUNGGU PEMBAYARAN' : t(`order_status.${order.status}`, { defaultValue: order.status?.replace(/_/g, ' ') }))}
+                    {order.orderNumber?.startsWith('SAB-') && currentDesignReq?.status === 'REVISION_REQUESTED'
+                      ? (isEn ? 'REVISION NEEDED' : 'REVISI DIBUTUHKAN')
+                      : (order.status === 'CONFIRMED'
+                        ? (isEn ? 'AWAITING PAYMENT' : 'MENUNGGU PEMBAYARAN')
+                        : t(`order_status.${order.status}`, { defaultValue: order.status?.replace(/_/g, ' ') }))}
                   </span>
                 </div>
                 <div className="md:border-l md:border-gray-200 dark:md:border-gray-800 md:pl-4">
-                  <p className="text-xs font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-1">Dokumen</p>
+                  <p className="text-xs font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-1">
+                    {isEn ? 'Document' : 'Dokumen'}
+                  </p>
                   <Link
                     to={`/invoice/${order.id}`}
                     target="_blank"
@@ -421,7 +477,7 @@ export default function OrderTracking() {
                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                     </svg>
-                    Download Invoice
+                    {isEn ? 'Download Invoice' : 'Unduh Invoice'}
                   </Link>
                 </div>
               </div>
@@ -450,9 +506,16 @@ export default function OrderTracking() {
                   <div className="mb-6 grid grid-cols-2 gap-4">
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-2">{t('orderTracking.paymentStatus')}</p>
-                      <p className={`text-sm uppercase tracking-wider font-medium ${order.paymentStatus === 'PENDING' ? 'text-yellow-600 dark:text-yellow-500 colorblind:text-aria-cb-warning' : 'text-emerald-600 dark:text-emerald-400 font-bold'}`}>
-                        {order.paymentStatus === 'PENDING' ? t('orderTracking.unpaid') : order.paymentStatus}
-                      </p>
+                      {(() => {
+                        const isSablon = !!(order.designRequests && order.designRequests.length > 0);
+                        const isUnpaidSablon = isSablon && Number(order.totalPaid || 0) <= 0 && ['PENDING', 'CONFIRMED'].includes(order.status);
+                        const isUnpaid = isUnpaidSablon || !order.paymentStatus || order.paymentStatus === 'PENDING';
+                        return (
+                          <p className={`text-sm uppercase tracking-wider font-medium ${isUnpaid ? 'text-yellow-600 dark:text-yellow-500 colorblind:text-aria-cb-warning' : 'text-emerald-600 dark:text-emerald-400 font-bold'}`}>
+                            {isUnpaid ? t('orderTracking.unpaid') : order.paymentStatus}
+                          </p>
+                        );
+                      })()}
                     </div>
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-2">Metode Pembayaran</p>
@@ -462,64 +525,88 @@ export default function OrderTracking() {
                     </div>
                   </div>
                   
-                  {order.deliveryType !== 'PICKUP' && (
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-2">
-                        {t('orderTracking.trackingNumber')} / Pelacakan Paket
-                      </p>
-                      {order.trackingNumber ? (
-                        <div className="flex flex-wrap items-center gap-3 mb-3">
-                          <span className="text-sm uppercase tracking-wider font-mono font-bold bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 px-3 py-2 inline-block dark:text-white">
-                            {order.trackingNumber}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(order.trackingNumber);
-                              alert('Nomor resi berhasil disalin: ' + order.trackingNumber);
-                            }}
-                            className="text-[11px] uppercase tracking-widest px-3 py-2 border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold transition-colors dark:text-gray-300"
-                          >
-                            Salin Resi
-                          </button>
+                  {(() => {
+                    const isSablon = !!(order.designRequests && order.designRequests.length > 0);
+                    const isUnpaidSablon = isSablon && Number(order.totalPaid || 0) <= 0 && ['PENDING', 'CONFIRMED'].includes(order.status);
+
+                    if (isUnpaidSablon) {
+                      return (
+                        <div className="p-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
+                          <p className="text-xs font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1">
+                            Pengiriman / Kurir
+                          </p>
+                          <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed">
+                            Metode pengiriman (Kurir / Ambil di Toko) & ongkos kirim akan dipilih pada halaman <strong>Bayar Sekarang</strong>.
+                          </p>
                         </div>
-                      ) : (
-                        <p className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-3">
-                          Resi akan tersedia setelah paket diserahkan ke kurir ({order.shippingCourier || 'Ekspedisi'}).
+                      );
+                    }
+
+                    if (order.deliveryType === 'PICKUP') return null;
+
+                    return (
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-2">
+                          {t('orderTracking.trackingNumber')} / {isEn ? 'Package Tracking' : 'Pelacakan Paket'}
                         </p>
-                      )}
-                      {order.biteshipOrderId && !order.biteshipOrderId.startsWith('biteship_dummy_order_') ? (
-                        <a
-                          href={order.biteshipTracking?.courier?.link || `https://track.biteship.com/${order.biteshipOrderId}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="bg-aria-charcoal dark:bg-white text-white dark:text-black hover:bg-gray-800 dark:hover:bg-gray-200 px-5 py-2.5 text-xs font-bold uppercase tracking-widest transition-colors inline-flex items-center gap-2"
-                        >
-                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                          </svg>
-                          Lacak Live di Biteship
-                        </a>
-                      ) : (
-                        <a
-                          href="https://biteship.com/id/cek-resi"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="bg-aria-charcoal dark:bg-white text-white dark:text-black hover:bg-gray-800 dark:hover:bg-gray-200 px-5 py-2.5 text-xs font-bold uppercase tracking-widest transition-colors inline-flex items-center gap-2"
-                        >
-                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                          </svg>
-                          Cek Resi via Portal Biteship
-                        </a>
-                      )}
-                    </div>
-                  )}
+                        {order.trackingNumber ? (
+                          <div className="flex flex-wrap items-center gap-3 mb-3">
+                            <span className="text-sm uppercase tracking-wider font-mono font-bold bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 px-3 py-2 inline-block dark:text-white">
+                              {order.trackingNumber}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(order.trackingNumber);
+                                alert((isEn ? 'Tracking number copied: ' : 'Nomor resi berhasil disalin: ') + order.trackingNumber);
+                              }}
+                              className="text-[11px] uppercase tracking-widest px-3 py-2 border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 font-semibold transition-colors dark:text-gray-300"
+                            >
+                              {isEn ? 'Copy Waybill' : 'Salin Resi'}
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-3">
+                            {isEn
+                              ? `Tracking number will be available once handed over to courier (${order.shippingCourier || 'Courier'}).`
+                              : `Resi akan tersedia setelah paket diserahkan ke kurir (${order.shippingCourier || 'Ekspedisi'}).`}
+                          </p>
+                        )}
+                        {order.biteshipOrderId && !order.biteshipOrderId.startsWith('biteship_dummy_order_') ? (
+                          <a
+                            href={order.biteshipTracking?.courier?.link || `https://track.biteship.com/${order.biteshipOrderId}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="bg-aria-charcoal dark:bg-white text-white dark:text-black hover:bg-gray-800 dark:hover:bg-gray-200 px-5 py-2.5 text-xs font-bold uppercase tracking-widest transition-colors inline-flex items-center gap-2"
+                          >
+                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                            </svg>
+                            {isEn ? 'Track Live on Biteship' : 'Lacak Live di Biteship'}
+                          </a>
+                        ) : (
+                          <a
+                            href="https://biteship.com/id/cek-resi"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="bg-aria-charcoal dark:bg-white text-white dark:text-black hover:bg-gray-800 dark:hover:bg-gray-200 px-5 py-2.5 text-xs font-bold uppercase tracking-widest transition-colors inline-flex items-center gap-2"
+                          >
+                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                            </svg>
+                            {isEn ? 'Check Waybill on Biteship' : 'Cek Resi via Portal Biteship'}
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 
               {/* Biteship Live Tracking Card & Manifest Timeline */}
-              {order.deliveryType !== 'PICKUP' && order.biteshipTracking && (
+              {order.deliveryType !== 'PICKUP' &&
+                order.biteshipTracking &&
+                !(order.designRequests?.length > 0 && Number(order.totalPaid || 0) <= 0 && ['PENDING', 'CONFIRMED'].includes(order.status)) && (
                 <div className="mt-10 pt-8 border-t border-gray-200 dark:border-gray-800">
                   <div className="bg-gray-50/70 dark:bg-gray-900/60 border border-gray-200 dark:border-gray-800 p-6">
                     {/* Biteship Header */}
@@ -546,15 +633,17 @@ export default function OrderTracking() {
                         </div>
                       </div>
                       <div className="text-left sm:text-right">
-                        <span className="text-[10px] uppercase tracking-widest text-gray-400 block mb-1">Status Pengiriman</span>
+                        <span className="text-[10px] uppercase tracking-widest text-gray-400 block mb-1">
+                          {isEn ? 'Shipping Status' : 'Status Pengiriman'}
+                        </span>
                         <span className="inline-block px-3 py-1 text-xs font-bold uppercase tracking-widest bg-white dark:bg-black border border-gray-300 dark:border-gray-700 text-aria-charcoal dark:text-white">
-                          {order.biteshipTracking.status === 'confirmed' && 'Pesanan Terdaftar'}
-                          {order.biteshipTracking.status === 'allocated' && 'Sedang Dikemas'}
-                          {order.biteshipTracking.status === 'picking_up' && 'Menunggu Penjemputan Kurir'}
-                          {order.biteshipTracking.status === 'picked' && 'Telah Dijemput Kurir'}
-                          {order.biteshipTracking.status === 'dropping_off' && 'Dalam Perjalanan (On Process)'}
-                          {order.biteshipTracking.status === 'delivered' && 'Telah Diterima (Delivered)'}
-                          {order.biteshipTracking.status === 'cancelled' && 'Dibatalkan'}
+                          {order.biteshipTracking.status === 'confirmed' && (isEn ? 'Order Confirmed' : 'Pesanan Terdaftar')}
+                          {order.biteshipTracking.status === 'allocated' && (isEn ? 'Packing' : 'Sedang Dikemas')}
+                          {order.biteshipTracking.status === 'picking_up' && (isEn ? 'Awaiting Courier Pickup' : 'Menunggu Penjemputan Kurir')}
+                          {order.biteshipTracking.status === 'picked' && (isEn ? 'Picked Up by Courier' : 'Telah Dijemput Kurir')}
+                          {order.biteshipTracking.status === 'dropping_off' && (isEn ? 'In Transit' : 'Dalam Perjalanan')}
+                          {order.biteshipTracking.status === 'delivered' && (isEn ? 'Delivered' : 'Telah Diterima')}
+                          {order.biteshipTracking.status === 'cancelled' && (isEn ? 'Cancelled' : 'Dibatalkan')}
                           {!['confirmed', 'allocated', 'picking_up', 'picked', 'dropping_off', 'delivered', 'cancelled'].includes(order.biteshipTracking.status) && order.biteshipTracking.status}
                         </span>
                       </div>
@@ -564,10 +653,10 @@ export default function OrderTracking() {
                     {(() => {
                       const bStatus = order.biteshipTracking.status;
                       const steps = [
-                        { key: 'allocated', label: 'Dikemas' },
-                        { key: 'picking_up', label: 'Menunggu Kurir' },
-                        { key: 'dropping_off', label: 'Dalam Pengiriman' },
-                        { key: 'delivered', label: 'Terkirim' },
+                        { key: 'allocated', label: isEn ? 'Packed' : 'Dikemas' },
+                        { key: 'picking_up', label: isEn ? 'Awaiting Courier' : 'Menunggu Kurir' },
+                        { key: 'dropping_off', label: isEn ? 'In Transit' : 'Dalam Pengiriman' },
+                        { key: 'delivered', label: isEn ? 'Delivered' : 'Terkirim' },
                       ];
                       const statusOrder = {
                         confirmed: 0,
@@ -617,7 +706,7 @@ export default function OrderTracking() {
                     {order.biteshipTracking.history && order.biteshipTracking.history.length > 0 && (
                       <div className="pt-6">
                         <p className="text-xs font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-4">
-                          Riwayat Perjalanan Paket (Manifest Biteship)
+                          {isEn ? 'Shipment Tracking History (Biteship Manifest)' : 'Riwayat Perjalanan Paket (Manifest Biteship)'}
                         </p>
                         <div className="space-y-4 relative before:absolute before:top-2 before:bottom-2 before:left-[7px] before:w-[2px] before:bg-gray-200 dark:before:bg-gray-800">
                           {order.biteshipTracking.history.map((hist, idx) => (
@@ -666,8 +755,20 @@ export default function OrderTracking() {
                       let itemsToRender = order.items || [];
                       const sablonData = order.designRequest || (order.designRequests && order.designRequests[0]);
                       
-                      // Inject dummy item for Custom Sablon if no items exist
-                      if (itemsToRender.length === 0 && sablonData) {
+                      // Inject items for Custom Sablon if no orderItems exist (supports multiple designRequests)
+                      if (itemsToRender.length === 0 && order.designRequests && order.designRequests.length > 0) {
+                        itemsToRender = order.designRequests.map((dr) => ({
+                          id: dr.id,
+                          productId: dr.id,
+                          itemType: 'CUSTOM_SABLON',
+                          productName: `Custom Sablon - ${dr.designTitle}`,
+                          quantity: dr.quantity || 1,
+                          unitPrice: (Number(dr.estimatedPrice) || Number(order.totalAmount || order.totalPrice) || 0) / (dr.quantity || 1),
+                          color: dr.colorPreferences,
+                          size: dr.sizeBreakdown ? 'Custom Size' : '',
+                          _designReq: dr
+                        }));
+                      } else if (itemsToRender.length === 0 && sablonData) {
                         itemsToRender = [{
                           id: sablonData.id,
                           productId: sablonData.id,
@@ -676,7 +777,8 @@ export default function OrderTracking() {
                           quantity: sablonData.quantity || 1,
                           unitPrice: (order.totalAmount || order.totalPrice) / (sablonData.quantity || 1),
                           color: sablonData.colorPreferences,
-                          size: sablonData.sizeBreakdown ? 'Custom Size' : ''
+                          size: sablonData.sizeBreakdown ? 'Custom Size' : '',
+                          _designReq: sablonData
                         }];
                       }
 
@@ -687,13 +789,32 @@ export default function OrderTracking() {
                         <div key={`item-${item.id || idx}-${item.productId || ''}`} className="flex flex-col gap-3 border-b border-gray-100 dark:border-gray-800 pb-4">
                           <div className="flex justify-between items-start text-sm gap-4">
                             <div className="flex gap-4 items-start">
-                              <div className="w-16 h-16 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 flex-shrink-0">
-                                <img 
-                                  src={(sablonData && sablonData.mockupPreviewUrl) ? sablonData.mockupPreviewUrl : (item.variantImage || item.productImage || item.product?.imageUrl || item.product?.images?.[0] || (sablonData ? sablonData.designFileUrl : 'https://via.placeholder.com/80'))} 
-                                  alt={item.productName || item.product?.productName || (sablonData ? `Custom Sablon - ${sablonData.designTitle}` : 'Product')} 
-                                  className="w-full h-full object-cover"
-                                />
-                              </div>
+                              {(() => {
+                                const imgSrc = (sablonData && sablonData.mockupPreviewUrl)
+                                  ? sablonData.mockupPreviewUrl
+                                  : (item.variantImage || item.productImage || item.product?.imageUrl || item.product?.images?.[0] || (sablonData ? sablonData.designFileUrl : 'https://via.placeholder.com/80'));
+                                const imgAlt = item.productName || item.product?.productName || (sablonData ? `Custom Sablon - ${sablonData.designTitle}` : 'Product');
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => setZoomImage({ url: imgSrc, title: imgAlt })}
+                                    className="w-16 h-16 md:w-20 md:h-20 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 flex-shrink-0 relative group overflow-hidden cursor-zoom-in focus:outline-none rounded-md"
+                                    title="Klik untuk perbesar gambar"
+                                  >
+                                    <img
+                                      src={imgSrc}
+                                      alt={imgAlt}
+                                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                    />
+                                    <span className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-center justify-center text-white opacity-0 group-hover:opacity-100">
+                                      <FiZoomIn className="text-lg" />
+                                    </span>
+                                    <span className="absolute bottom-1 right-1 bg-black/65 text-white p-0.5 rounded shadow-sm pointer-events-none group-hover:opacity-0 transition-opacity">
+                                      <FiZoomIn className="text-[10px]" />
+                                    </span>
+                                  </button>
+                                );
+                              })()}
                               <div className="flex flex-col">
                                 <span className="uppercase tracking-widest font-bold text-gray-800 dark:text-gray-200">
                                   {item.productName || item.product?.productName || (sablonData ? `Custom Sablon - ${sablonData.designTitle}` : 'Product')}
@@ -730,13 +851,39 @@ export default function OrderTracking() {
                                         })()
                                       }</p>
                                     )}
+                                    {(() => {
+                                      const br = computeSablonItemBreakdown(sablonData);
+                                      if (!br || br.total <= 0) return null;
+                                      return (
+                                        <div className="mt-2 pt-2 border-t border-gray-200 dark:border-gray-700 space-y-0.5 text-[11px]">
+                                          <p className="font-bold text-gray-700 dark:text-gray-200 uppercase tracking-wider text-[10px]">
+                                            Rincian Harga ({br.qty} pcs × Rp {br.unitTotal.toLocaleString('id-ID')}/pcs)
+                                          </p>
+                                          {br.hasBreakdown && (
+                                            <>
+                                              <p className="flex justify-between gap-4">
+                                                <span>Bahan ({sablonData.productName || 'Produk'}): Rp {br.baseUnit.toLocaleString('id-ID')}/pcs</span>
+                                                <span className="font-medium text-gray-700 dark:text-gray-300">Rp {br.baseSubtotal.toLocaleString('id-ID')}</span>
+                                              </p>
+                                              <p className="flex justify-between gap-4">
+                                                <span>
+                                                  Sablon ({sablonData.printTechnique || 'Custom'}
+                                                  {sablonData.numberOfColors ? ` - ${sablonData.numberOfColors} Warna` : ''}): Rp {br.sablonUnit.toLocaleString('id-ID')}/pcs
+                                                </span>
+                                                <span className="font-medium text-gray-700 dark:text-gray-300">Rp {br.sablonSubtotal.toLocaleString('id-ID')}</span>
+                                              </p>
+                                            </>
+                                          )}
+                                        </div>
+                                      );
+                                    })()}
                                   </div>
                                 )}
                               </div>
                             </div>
                           <span className="font-medium dark:text-white mt-1">Rp {((item.unitPrice || item.price) * item.quantity).toLocaleString('id-ID')}</span>
                         </div>
-                        {order.status === 'DELIVERED' && currentUser && order.userId === currentUser.id && (
+                        {['DELIVERED', 'COMPLETED'].includes(order.status) && currentUser && order.userId === currentUser.id && (
                           <div className="flex justify-end">
                             {reviewedProductIds.has(item.productId) ? (
                               <span className="text-xs text-green-600 flex items-center gap-1 font-bold">
@@ -757,7 +904,7 @@ export default function OrderTracking() {
                                 }}
                                 className="text-xs px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded shadow-sm transition-colors uppercase tracking-widest"
                               >
-                                {t('orderTracking.leaveReview')}
+                                {isEn ? `Leave Review (Up to +${maxReviewPoints} Pts)` : `Beri Ulasan (s.d. +${maxReviewPoints} Poin)`}
                               </button>
                             )}
                           </div>
@@ -767,64 +914,73 @@ export default function OrderTracking() {
                   })})()}
                   </div>
                   {(() => {
-                    const isSablonOrder = !!(order.designRequest || (order.designRequests && order.designRequests.length > 0));
-                    if (isSablonOrder || !order.items || order.items.length === 0) return null;
-
-                    const subtotal = order.items.reduce((sum, it) => sum + Number(it.subtotal || (it.unitPrice || it.price || 0) * it.quantity), 0);
-                    const tierDisc = Number(order.tierDiscountAmount || 0);
-                    const voucherDisc = Number(order.voucherDiscountAmount || 0);
-                    const shipping = Number(order.shippingCost || 0);
-                    const total = Number(order.totalAmount || order.totalPrice || 0);
-                    // Diskon poin tidak disimpan di kolom tersendiri, jadi dihitung dari selisihnya
-                    const pointsDisc = Math.max(0, subtotal - tierDisc - voucherDisc + shipping - total);
+                    const fin = computeOrderFinancials(order);
                     const row = 'flex justify-between items-center mt-3 text-sm uppercase tracking-widest';
 
                     return (
                       <>
                         <div className={`${row} mt-4 text-gray-600 dark:text-gray-400`}>
                           <span>{t('orderTracking.subtotal')}</span>
-                          <span>Rp {subtotal.toLocaleString('id-ID')}</span>
+                          <span>Rp {fin.subtotal.toLocaleString('id-ID')}</span>
                         </div>
-                        {tierDisc > 0 && (
+                        {fin.tierDisc > 0 && (
                           <div className={`${row} text-emerald-600 dark:text-emerald-400`}>
                             <span>{t('orderTracking.tierDiscount')}{order.tierDiscountPercentage ? ` (${order.tierDiscountPercentage}%)` : ''}</span>
-                            <span>- Rp {tierDisc.toLocaleString('id-ID')}</span>
+                            <span>- Rp {fin.tierDisc.toLocaleString('id-ID')}</span>
                           </div>
                         )}
-                        {voucherDisc > 0 && (
+                        {fin.voucherDisc > 0 && (
                           <div className={`${row} text-blue-600 dark:text-blue-400`}>
                             <span>{t('orderTracking.voucherDiscount')}{order.voucherCode ? ` (${order.voucherCode})` : ''}</span>
-                            <span>- Rp {voucherDisc.toLocaleString('id-ID')}</span>
+                            <span>- Rp {fin.voucherDisc.toLocaleString('id-ID')}</span>
                           </div>
                         )}
-                        {pointsDisc > 0 && (
-                          <div className={`${row} text-aria-maroon dark:text-yellow-400`}>
-                            <span>{t('orderTracking.pointsDiscount')}</span>
-                            <span>- Rp {pointsDisc.toLocaleString('id-ID')}</span>
+                        {fin.pointsDisc > 0 && (
+                          <div className={`${row} text-aria-maroon dark:text-yellow-400 font-medium`}>
+                            <span>
+                              {t('orderTracking.pointsDiscount', { defaultValue: 'Diskon Aria Points' })}
+                              {fin.pointsDiscPercent > 0 ? ` (${fin.pointsDiscPercent}%)` : ''}
+                            </span>
+                            <span>- Rp {fin.pointsDisc.toLocaleString('id-ID')}</span>
+                          </div>
+                        )}
+                        {fin.shippingCost > 0 && (
+                          <div className={`${row} text-gray-600 dark:text-gray-400`}>
+                            <span>{isEn ? 'SHIPPING' : 'ONGKOS KIRIM'} ({order.shippingCourier || (isEn ? 'Courier' : 'Kurir')})</span>
+                            <span>Rp {fin.shippingCost.toLocaleString('id-ID')}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between items-center mt-6 pt-4 border-t border-gray-200 dark:border-gray-800 text-lg font-semibold uppercase tracking-widest dark:text-white">
+                          <span>{t('orderTracking.total')}</span>
+                          <span>Rp {fin.grandTotal.toLocaleString('id-ID')}</span>
+                        </div>
+                        {fin.isSablon && fin.totalPaid > 0 && (
+                          <div className="mt-3 pt-3 border-t border-dashed border-gray-200 dark:border-gray-800 space-y-2 text-xs uppercase tracking-widest">
+                            <div className="flex justify-between items-center text-emerald-600 dark:text-emerald-400 font-semibold">
+                              <span>
+                                {fin.isDpPayment && fin.remainingBalance > 0
+                                  ? (isEn ? 'Paid (Down Payment)' : 'Telah Dibayar (DP)')
+                                  : (isEn ? 'Total Paid' : 'Total Dibayarkan')}
+                              </span>
+                              <span>Rp {fin.totalPaid.toLocaleString('id-ID')}</span>
+                            </div>
+                            {fin.remainingBalance > 0 && (
+                              <div className="flex justify-between items-center text-red-600 dark:text-red-400 font-bold">
+                                <span>{isEn ? 'Remaining Balance' : 'Sisa Pelunasan'}</span>
+                                <span>Rp {fin.remainingBalance.toLocaleString('id-ID')}</span>
+                              </div>
+                            )}
                           </div>
                         )}
                       </>
                     );
                   })()}
-                  {order.shippingCost > 0 && (
-                    <div className="flex justify-between items-center mt-3 text-sm uppercase tracking-widest text-gray-600 dark:text-gray-400">
-                      <span>SHIPPING ({order.shippingCourier || 'Courier'})</span>
-                      <span>Rp {order.shippingCost?.toLocaleString('id-ID')}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between items-center mt-6 text-lg font-semibold uppercase tracking-widest dark:text-white">
-                    <span>{t('orderTracking.total')}</span>
-                    <span>Rp {(order.totalPrice || order.totalAmount)?.toLocaleString('id-ID')}</span>
-                  </div>
                 </div>
               )}
 
-              {/* Refund Action Box (Moved to bottom of card for cleaner visual hierarchy) */}
+              {/* Refund Action Box (Aktif berdampingan dengan tombol Pesanan Diterima saat SHIPPED / DELIVERED sebelum COMPLETED) */}
               {(() => {
-                const isSablon = order.designRequests && order.designRequests.length > 0;
-                const canRefund = isSablon
-                  ? order.status === 'CONFIRMED' || order.status === 'PAID_WAITING_APPROVAL'
-                  : order.status === 'CONFIRMED' || order.status === 'PAID_WAITING_APPROVAL' || order.status === 'PROCESSING';
+                const canRefund = ['SHIPPED', 'DELIVERED'].includes(order.status);
 
                 return (
                   canRefund &&
@@ -833,17 +989,19 @@ export default function OrderTracking() {
                       <div className="bg-red-50/60 dark:bg-red-900/15 text-red-900 dark:text-red-400 p-6 border border-red-200 dark:border-red-800/50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                         <div>
                           <h3 className="font-display text-sm font-bold uppercase tracking-widest mb-1">
-                            Ingin Membatalkan Pesanan?
+                            {isEn ? 'Any Issue with Your Received Order?' : 'Ada Kendala dengan Pesanan yang Diterima?'}
                           </h3>
                           <p className="text-xs leading-relaxed uppercase tracking-widest text-red-700 dark:text-red-300">
-                            Sesuai S&K, Anda masih dapat mengajukan pembatalan & refund karena pesanan belum diproduksi atau dikirim ke kurir.
+                            {isEn
+                              ? 'Per our T&C, you may request a return & refund for production defects or shipping errors before completing your order (unboxing video & photos required).'
+                              : 'Sesuai S&K, Anda dapat mengajukan retur & refund jika terdapat cacat produksi atau kesalahan pengiriman sebelum menyelesaikan pesanan (wajib video unboxing & foto).'}
                           </p>
                         </div>
                         <button
                           onClick={() => setRefundModalOpen(true)}
                           className="bg-white dark:bg-black border border-red-600 text-red-600 hover:bg-red-600 hover:text-white px-5 py-2.5 text-xs font-bold uppercase tracking-widest transition-colors inline-block text-center whitespace-nowrap"
                         >
-                          Ajukan Refund
+                          {isEn ? 'Request Refund' : 'Ajukan Refund'}
                         </button>
                       </div>
                     </div>
@@ -871,7 +1029,7 @@ export default function OrderTracking() {
               <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.347-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.876 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z" />
               </svg>
-              Hubungi Admin via WhatsApp
+              {isEn ? 'Contact Admin via WhatsApp' : 'Hubungi Admin via WhatsApp'}
             </a>
           )}
         </div>
@@ -890,17 +1048,40 @@ export default function OrderTracking() {
       {/* Refund Modal */}
       {refundModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white dark:bg-black border border-gray-200 dark:border-gray-800 w-full max-w-md p-6 relative">
+          <div className="bg-white dark:bg-black border border-gray-200 dark:border-gray-800 w-full max-w-md p-6 relative max-h-[90vh] overflow-y-auto">
             <button 
               onClick={() => setRefundModalOpen(false)}
               className="absolute top-4 right-4 text-gray-500 hover:text-black dark:hover:text-white"
             >
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
             </button>
-            <h3 className="font-display text-xl uppercase tracking-widest mb-4 dark:text-white">Ajukan Refund</h3>
-            <p className="text-sm text-gray-600 dark:text-gray-400 mb-4 uppercase tracking-widest leading-relaxed">
-              Pesanan belum diproses/dikirim sehingga aman untuk dibatalkan. Dana Anda akan dikembalikan (dipotong biaya admin, transfer, atau biaya desain jika ada). Silakan tulis alasan pembatalan di bawah ini.
-            </p>
+            <h3 className="font-display text-xl uppercase tracking-widest mb-3 dark:text-white">
+              {isEn ? 'Request Refund / Return' : 'Ajukan Refund / Retur'}
+            </h3>
+            <div className="bg-amber-50 dark:bg-amber-900/25 border border-amber-300 dark:border-amber-700/60 p-3.5 mb-4 text-xs text-amber-900 dark:text-amber-200 leading-relaxed space-y-1.5">
+              <p className="font-bold uppercase tracking-wider">
+                {isEn ? '⚠️ Mandatory Refund / Return Requirements:' : '⚠️ Syarat Wajib Pengajuan Refund / Retur:'}
+              </p>
+              {isEn ? (
+                <>
+                  <p>
+                    Refund/return claims for damaged or mismatched items <strong>MUST include an uncut Unboxing Video (from sealed package) and clear Photos of the defect</strong>.
+                  </p>
+                  <p>
+                    Without valid unboxing documentation, the producer (Arianation) is <strong>not responsible</strong> and the claim cannot be processed. After submitting this form, please send the video &amp; photos to Admin via WhatsApp.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p>
+                    Pengajuan pengembalian dana/barang yang rusak atau tidak sesuai <strong>WAJIB menyertakan bukti Video Unboxing (tanpa jeda dari paket masih tersegel) dan Foto kerusakan barang</strong>.
+                  </p>
+                  <p>
+                    Tanpa adanya dokumentasi unboxing yang jelas, pihak produsen (Arianation) <strong>tidak bertanggung jawab</strong> dan klaim refund tidak dapat diproses. Setelah mengisi form ini, segera kirimkan video &amp; foto bukti ke WhatsApp Admin.
+                  </p>
+                </>
+              )}
+            </div>
             {refundError && (
               <div className="bg-red-50 text-red-600 p-3 mb-4 text-xs font-medium border border-red-200">
                 {refundError}
@@ -908,19 +1089,25 @@ export default function OrderTracking() {
             )}
             <form onSubmit={handleSubmitRefund} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold uppercase tracking-widest text-gray-700 dark:text-gray-300 mb-2">Alasan Pembatalan</label>
+                <label className="block text-xs font-bold uppercase tracking-widest text-gray-700 dark:text-gray-300 mb-2">
+                  {isEn ? 'Refund Reason & Evidence Notes (Video/Photos)' : 'Alasan Refund & Keterangan Bukti (Video/Foto)'}
+                </label>
                 <textarea
                   required
-                  rows="2"
+                  rows="3"
                   className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-3 text-sm focus:outline-none focus:border-aria-charcoal dark:focus:border-white transition-colors dark:text-white"
-                  placeholder="Ceritakan alasannya..."
+                  placeholder={isEn
+                    ? 'Describe the defect/issue in detail, and mention the unboxing video & photos to be sent to Admin...'
+                    : 'Jelaskan detail kerusakan/ketidaksesuaian barang, dan sertakan link/keterangan bukti video unboxing & foto yang akan dikirim ke Admin...'}
                   value={refundReason}
                   onChange={e => setRefundReason(e.target.value)}
                 />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-widest text-gray-700 dark:text-gray-300 mb-2">Nama Bank / E-Wallet</label>
+                  <label className="block text-xs font-bold uppercase tracking-widest text-gray-700 dark:text-gray-300 mb-2">
+                    {isEn ? 'Bank / E-Wallet Name' : 'Nama Bank / E-Wallet'}
+                  </label>
                   <input
                     required
                     type="text"
@@ -931,7 +1118,9 @@ export default function OrderTracking() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-widest text-gray-700 dark:text-gray-300 mb-2">Nomor Rekening</label>
+                  <label className="block text-xs font-bold uppercase tracking-widest text-gray-700 dark:text-gray-300 mb-2">
+                    {isEn ? 'Account Number' : 'Nomor Rekening'}
+                  </label>
                   <input
                     required
                     type="text"
@@ -943,7 +1132,9 @@ export default function OrderTracking() {
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-bold uppercase tracking-widest text-gray-700 dark:text-gray-300 mb-2">Nama Pemilik Rekening</label>
+                <label className="block text-xs font-bold uppercase tracking-widest text-gray-700 dark:text-gray-300 mb-2">
+                  {isEn ? 'Account Holder Name' : 'Nama Pemilik Rekening'}
+                </label>
                 <input
                   required
                   type="text"
@@ -958,9 +1149,56 @@ export default function OrderTracking() {
                 disabled={refundSubmitting}
                 className={`w-full py-3 text-xs font-bold uppercase tracking-widest text-white transition-colors ${refundSubmitting ? 'bg-gray-400 cursor-not-allowed' : 'bg-red-600 hover:bg-red-700'}`}
               >
-                {refundSubmitting ? 'Memproses...' : 'Kirim Permintaan'}
+                {refundSubmitting
+                  ? (isEn ? 'Submitting...' : 'Memproses...')
+                  : (isEn ? 'Submit Refund Request' : 'Kirim Permintaan')}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Lightbox Modal Zoom Gambar / Mockup Final */}
+      {zoomImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 md:p-8"
+          onClick={() => setZoomImage(null)}
+        >
+          <div
+            className="relative max-w-4xl w-full bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-2xl border border-gray-200 dark:border-gray-800 flex flex-col max-h-[92vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-200 dark:border-gray-800">
+              <div className="min-w-0 pr-4">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-gray-400">Pratinjau Gambar</p>
+                <h4 className="font-bold text-sm md:text-base text-gray-900 dark:text-white truncate">{zoomImage.title}</h4>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={zoomImage.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-700 flex items-center gap-1.5 transition-colors"
+                >
+                  Tab Baru <FiExternalLink className="text-xs" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setZoomImage(null)}
+                  className="p-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                  aria-label="Tutup pratinjau"
+                >
+                  <FiX className="text-lg" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 md:p-6 bg-gray-50 dark:bg-black/60 flex items-center justify-center overflow-auto">
+              <img
+                src={zoomImage.url}
+                alt={zoomImage.title}
+                className="max-h-[75vh] w-auto object-contain rounded-lg shadow-md"
+              />
+            </div>
           </div>
         </div>
       )}

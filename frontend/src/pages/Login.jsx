@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useTranslation } from 'react-i18next';
 import useUIStore from '../store/uiStore';
@@ -15,12 +15,22 @@ export default function LoginPage() {
   const { login } = useAuth();
   const setLoading = useUIStore((s) => s.setLoading);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const rawRedirect = searchParams.get('redirect');
+  const safeRedirect =
+    rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')
+      ? rawRedirect
+      : null;
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const [error, setError] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     if (isAuthenticated) {
+      if (safeRedirect) {
+        navigate(safeRedirect, { replace: true });
+        return;
+      }
       const user = useAuthStore.getState().user;
       if (user && (user.role === 'ADMIN' || user.role === 'OWNER')) {
         navigate('/admin', { replace: true });
@@ -28,7 +38,7 @@ export default function LoginPage() {
         navigate('/account', { replace: true });
       }
     }
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, navigate, safeRedirect]);
 
   const { register, handleSubmit, watch, formState: { errors } } = useForm();
 
@@ -39,7 +49,9 @@ export default function LoginPage() {
       const res = await login({ email: data.email, password: data.password });
       setLoading(false);
       if (res?.user && res?.token) {
-        if (res.user.role === 'ADMIN' || res.user.role === 'OWNER') {
+        if (safeRedirect) {
+          navigate(safeRedirect, { replace: true });
+        } else if (res.user.role === 'ADMIN' || res.user.role === 'OWNER') {
           navigate('/admin');
         } else {
           navigate('/account');

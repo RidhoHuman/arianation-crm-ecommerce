@@ -7,7 +7,7 @@ const nodemailer = require('nodemailer');
  */
 const getCustomers = async (req, res, next) => {
   try {
-    const { search } = req.query;
+    const { search, status } = req.query;
 
     let query = knex('user')
       .where('role', 'CUSTOMER')
@@ -19,23 +19,88 @@ const getCustomers = async (req, res, next) => {
       });
     }
 
+    if (status === 'ACTIVE') {
+      query = query.where('isActive', 1);
+    } else if (status === 'BLOCKED') {
+      query = query.where('isActive', 0);
+    }
+
     const customers = await query.orderBy('createdAt', 'desc');
 
-    // Enrichment: fetch from customerMetrics
+    // Enrichment: fetch from customerMetrics & review counts
     const enrichedCustomers = await Promise.all(
       customers.map(async (customer) => {
-        const metrics = await knex('customerMetrics').where('userId', customer.id).first();
+        const [metrics, reviewCountRow] = await Promise.all([
+          knex('customerMetrics').where('userId', customer.id).first(),
+          knex('product_review').where('userId', customer.id).count('* as count').first(),
+        ]);
         return {
           ...customer,
           totalOrders: metrics?.totalTransactions || 0,
           totalSpent: metrics?.totalSpent || 0,
           currentTier: metrics?.currentTier || 'BRONZE',
           loyaltyPoints: metrics?.loyaltyPoints || 0,
+          totalReviews: Number(reviewCountRow?.count || 0),
         };
       })
     );
 
     sendSuccess(res, enrichedCustomers, 'Berhasil mengambil data pelanggan');
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Get Customer Activity Monitoring Detail (Orders, Point History, Reviews)
+ */
+const getCustomerActivity = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    const user = await knex('user')
+      .where('id', id)
+      .select('id', 'fullName', 'email', 'phone', 'isActive', 'rewardPoints', 'createdAt')
+      .first();
+
+    if (!user) {
+      return sendError(res, 404, 'Pelanggan tidak ditemukan');
+    }
+
+    const [metrics, recentOrders, pointHistory, reviews] = await Promise.all([
+      knex('customerMetrics').where('userId', id).first(),
+      knex('order')
+        .where('userId', id)
+        .select('id', 'orderNumber', 'totalAmount', 'status', 'paymentMethod', 'createdAt')
+        .orderBy('createdAt', 'desc')
+        .limit(15),
+      knex('pointHistory')
+        .where('userId', id)
+        .select('id', 'points', 'type', 'description', 'createdAt')
+        .orderBy('createdAt', 'desc')
+        .limit(25),
+      knex('product_review')
+        .where('userId', id)
+        .select('id', 'productId', 'rating', 'comment', 'pointsAwarded', 'created_at')
+        .orderBy('created_at', 'desc')
+        .limit(15),
+    ]);
+
+    sendSuccess(
+      res,
+      {
+        customer: {
+          ...user,
+          currentTier: metrics?.currentTier || 'BRONZE',
+          totalOrders: metrics?.totalTransactions || recentOrders.length,
+          totalSpent: metrics?.totalSpent || 0,
+        },
+        recentOrders,
+        pointHistory,
+        reviews,
+      },
+      'Berhasil mengambil aktivitas pelanggan'
+    );
   } catch (error) {
     next(error);
   }
@@ -140,54 +205,89 @@ const sendPromoEmail = async (req, res, next) => {
 const updateCustomer = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { isActive, currentTier, pointsAdjustment } = req.body;
+    const { isActive, currentTier, pointsAdjustment, reason } = req.body;
 
     const user = await knex('user').where('id', id).first();
     if (!user) {
       return sendError(res, 404, 'Pelanggan tidak ditemukan');
     }
 
-    if (isActive !== undefined) {
+    const adjustNum = pointsAdjustment ? Number(pointsAdjustment) : 0;
+    const isBlockingNow = isActive !== undefined && !isActive && Boolean(user.isActive);
+    const trimmedReason = reason ? String(reason).trim() : '';
+
+    if ((isBlockingNow || adjustNum !== 0) && !trimmedReason) {
+      return sendError(
+        res,
+        400,
+        'Alasan wajib diisi saat memblokir akun atau menyesuaikan poin pelanggan.'
+      );
+    }
+
+    const now = new Date();
+    const auditActions = [];
+
+    if (isActive !== undefined && Boolean(isActive) !== Boolean(user.isActive)) {
       await knex('user')
         .where('id', id)
-        .update({ isActive: isActive ? 1 : 0, updatedAt: new Date() });
+        .update({ isActive: isActive ? 1 : 0, updatedAt: now });
+      auditActions.push(isActive ? `CUSTOMER_UNBLOCKED_${id.slice(0, 8)}` : `CUSTOMER_BLOCKED_${id.slice(0, 8)}`);
     }
 
     if (currentTier) {
       const metrics = await knex('customerMetrics').where('userId', id).first();
       if (metrics) {
-        await knex('customerMetrics')
-          .where('userId', id)
-          .update({ currentTier, isTierManuallySet: true, updatedAt: new Date() });
+        if (metrics.currentTier !== currentTier) {
+          await knex('customerMetrics')
+            .where('userId', id)
+            .update({ currentTier, isTierManuallySet: true, updatedAt: now });
+          auditActions.push(`CUSTOMER_TIER_${currentTier}`);
+        }
       } else {
         await knex('customerMetrics').insert({
           id: require('cuid')(),
           userId: id,
           currentTier,
           isTierManuallySet: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
+          createdAt: now,
+          updatedAt: now,
         });
+        auditActions.push(`CUSTOMER_TIER_${currentTier}`);
       }
     }
 
-    if (pointsAdjustment) {
-      const adjustNum = Number(pointsAdjustment);
-      if (adjustNum !== 0) {
-        const newPoints = Math.max(0, (user.rewardPoints || 0) + adjustNum);
-        await knex('user')
-          .where('id', id)
-          .update({ rewardPoints: newPoints, updatedAt: new Date() });
+    if (adjustNum !== 0) {
+      const newPoints = Math.max(0, (user.rewardPoints || 0) + adjustNum);
+      await knex('user')
+        .where('id', id)
+        .update({ rewardPoints: newPoints, updatedAt: now });
 
-        await knex('pointHistory').insert({
+      await knex('pointHistory').insert({
+        id: require('cuid')(),
+        userId: id,
+        points: Math.abs(adjustNum),
+        type: adjustNum > 0 ? 'EARNED' : 'SPENT',
+        description: `Penyesuaian Admin: ${trimmedReason}`,
+        createdAt: now,
+      });
+
+      auditActions.push(
+        `CUSTOMER_POINTS_${adjustNum > 0 ? 'ADDED' : 'DEDUCTED'}_${Math.abs(adjustNum)}`
+      );
+    }
+
+    if (auditActions.length > 0) {
+      await knex('auditLog')
+        .insert({
           id: require('cuid')(),
-          userId: id,
-          points: Math.abs(adjustNum),
-          type: adjustNum > 0 ? 'EARNED' : 'SPENT',
-          description: 'Penyesuaian manual oleh Admin CRM',
-          createdAt: new Date(),
-        });
-      }
+          userId: req.user?.id || null,
+          action: `${auditActions.join('|')}${trimmedReason ? ` (${trimmedReason.slice(0, 80)})` : ''}`,
+          ipAddress: req.ip,
+          userAgent: req.get('User-Agent'),
+          createdAt: now,
+          updatedAt: now,
+        })
+        .catch(() => {});
     }
 
     sendSuccess(res, null, 'Data CRM pelanggan berhasil diperbarui');
@@ -198,6 +298,7 @@ const updateCustomer = async (req, res, next) => {
 
 module.exports = {
   getCustomers,
+  getCustomerActivity,
   sendPromoEmail,
   updateCustomer,
 };
