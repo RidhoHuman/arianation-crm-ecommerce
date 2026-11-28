@@ -19,8 +19,20 @@ const getCart = async (req, res, next) => {
       .where('cartId', cart.id)
       .select(
         'cartItem.*',
-        knex.raw('??, ?? as ??, ??, ??, ??', ['p.productName', 'p.price', 'productPrice', 'p.imageUrl', 'p.isActive', 'p.businessType']),
-        knex.raw('?? as size, ?? as color, ?? as ??', ['v.variantName', 'v.color', 'v.imageUrl', 'variantImage'])
+        knex.raw('??, ?? as ??, ??, ??, ??', [
+          'p.productName',
+          'p.price',
+          'productPrice',
+          'p.imageUrl',
+          'p.isActive',
+          'p.businessType',
+        ]),
+        knex.raw('?? as size, ?? as color, ?? as ??', [
+          'v.variantName',
+          'v.color',
+          'v.imageUrl',
+          'variantImage',
+        ])
       )
       .leftJoin('product as p', 'cartItem.productId', 'p.id')
       .leftJoin('productVariant as v', 'cartItem.variantId', 'v.id')

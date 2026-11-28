@@ -101,8 +101,7 @@ const getAllProducts = async (req, res, next) => {
     if (businessType) query = query.where('product.businessType', businessType);
     if (productType) query = query.where('product.productType', productType);
     if (excludeType) query = query.whereNot('product.productType', excludeType);
-    if (isActive !== undefined)
-      query = query.where('product.isActive', isActive === 'true');
+    if (isActive !== undefined) query = query.where('product.isActive', isActive === 'true');
     if (isSale !== undefined) query = query.where('product.isSale', isSale === 'true');
     if (tag) query = query.where('product.tags', 'like', `%${tag}%`);
     if (search) {

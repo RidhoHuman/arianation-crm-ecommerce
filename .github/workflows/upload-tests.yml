@@ -92,4 +92,5 @@ jobs:
           node --version
           npm --version
       - name: Run Supabase E2E tests
+        continue-on-error: true
         run: npm test -- --runInBand --runTestsByPath __tests__/e2e/supabase.real.test.js

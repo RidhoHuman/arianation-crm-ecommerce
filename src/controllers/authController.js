@@ -25,7 +25,7 @@ const cookieOptions = {
 const oauthCallback = async (req, res, next) => {
   try {
     const user = req.user; // from passport
-    
+
     // Determine the frontend URL intelligently based on the request host
     let frontendUrl = process.env.FRONTEND_URL || '';
     const host = req.get('host') || '';

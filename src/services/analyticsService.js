@@ -127,12 +127,16 @@ const getOrderMetrics = async (query) => {
     .select(
       knex.raw('SUM(??) as ??', ['totalAmount', 'totalRevenue']),
       knex.raw('AVG(??) as ??', ['totalAmount', 'avgAmount']),
-      knex.raw(
-        "SUM(CASE WHEN ?? LIKE 'SAB-%' THEN ?? ELSE 0 END) as ??", ['orderNumber', 'totalAmount', 'sablonRevenue']
-      ),
-      knex.raw(
-        "SUM(CASE WHEN ?? LIKE 'ORD-%' THEN ?? ELSE 0 END) as ??", ['orderNumber', 'totalAmount', 'retailRevenue']
-      ),
+      knex.raw("SUM(CASE WHEN ?? LIKE 'SAB-%' THEN ?? ELSE 0 END) as ??", [
+        'orderNumber',
+        'totalAmount',
+        'sablonRevenue',
+      ]),
+      knex.raw("SUM(CASE WHEN ?? LIKE 'ORD-%' THEN ?? ELSE 0 END) as ??", [
+        'orderNumber',
+        'totalAmount',
+        'retailRevenue',
+      ]),
       knex.raw('COUNT(*) as count')
     )
     .first();

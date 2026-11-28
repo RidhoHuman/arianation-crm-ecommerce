@@ -94,10 +94,7 @@ const verifyOrderContact = async (order, rawContact) => {
   }
 
   if (order.userId) {
-    const user = await knex('user')
-      .where('id', order.userId)
-      .select('email', 'phone')
-      .first();
+    const user = await knex('user').where('id', order.userId).select('email', 'phone').first();
     if (user?.email) validEmails.add(String(user.email).trim().toLowerCase());
     if (user?.phone) {
       const norm = normalizePhoneNumber(String(user.phone));
@@ -120,11 +117,7 @@ const lookupOrder = async (req, res, next) => {
   try {
     const { orderIdentifier, contact } = req.body || {};
 
-    if (
-      !orderIdentifier ||
-      typeof orderIdentifier !== 'string' ||
-      !orderIdentifier.trim()
-    ) {
+    if (!orderIdentifier || typeof orderIdentifier !== 'string' || !orderIdentifier.trim()) {
       throw new BadRequestError('ID Pesanan atau Nomor Pesanan wajib diisi.');
     }
 
@@ -212,7 +205,12 @@ const getOrderById = async (req, res, next) => {
         'orderItem.*',
         'product.productName',
         'product.imageUrl as productImage',
-        knex.raw('?? as size, ?? as color, ?? as ??', ['v.variantName', 'v.color', 'v.imageUrl', 'variantImage'])
+        knex.raw('?? as size, ?? as color, ?? as ??', [
+          'v.variantName',
+          'v.color',
+          'v.imageUrl',
+          'variantImage',
+        ])
       )
       .where('orderId', id);
 
@@ -250,9 +248,7 @@ const getOrderById = async (req, res, next) => {
     }
 
     // Attach reviewed product IDs so OrderTracking remembers already-reviewed items after refresh
-    const existingReviews = await knex('product_review')
-      .where('orderId', id)
-      .select('productId');
+    const existingReviews = await knex('product_review').where('orderId', id).select('productId');
     order.reviewedProductIds = existingReviews.map((r) => r.productId);
 
     // Attach payments and totalPaid

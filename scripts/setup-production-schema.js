@@ -157,6 +157,7 @@ async function setupSchema() {
         t.boolean('isSale').defaultTo(false);
         t.decimal('salePrice', 10, 2).nullable();
         t.text('imageUrls').nullable();
+        t.string('sizeChartImage').nullable();
         t.boolean('trackStock').defaultTo(true);
         t.text('allowedPrintAreas').nullable();
         t.integer('weight_gram').nullable();
@@ -166,7 +167,7 @@ async function setupSchema() {
       console.log('✅ product table created');
     } else {
       console.log('⏭️  product table sudah ada, checking columns...');
-      const columnsToCheck = ['tags', 'isSale', 'salePrice', 'imageUrls', 'trackStock', 'allowedPrintAreas', 'weight_gram', 'descriptionEn'];
+      const columnsToCheck = ['tags', 'isSale', 'salePrice', 'imageUrls', 'sizeChartImage', 'productTypeId', 'trackStock', 'allowedPrintAreas', 'weight_gram', 'descriptionEn'];
       
       const missingColumns = [];
       for (const col of columnsToCheck) {
@@ -191,6 +192,14 @@ async function setupSchema() {
           if (missingColumns.includes('imageUrls')) {
             console.log('   ➕ adding imageUrls column');
             t.text('imageUrls').nullable();
+          }
+          if (missingColumns.includes('sizeChartImage')) {
+            console.log('   ➕ adding sizeChartImage column');
+            t.string('sizeChartImage').nullable();
+          }
+          if (missingColumns.includes('productTypeId')) {
+            console.log('   ➕ adding productTypeId column');
+            t.string('productTypeId').nullable();
           }
           if (missingColumns.includes('trackStock')) {
             console.log('   ➕ adding trackStock column');

@@ -140,11 +140,12 @@ const updateOrderStatus = async (orderId, newStatus, updatedBy, reason = null, n
 
     // Get completed payment first (fallback to latest payment) for accurate validation
     const payment =
+      (await trx('payment').select('status').where({ orderId, status: 'COMPLETED' }).first()) ||
       (await trx('payment')
         .select('status')
-        .where({ orderId, status: 'COMPLETED' })
-        .first()) ||
-      (await trx('payment').select('status').where('orderId', orderId).orderBy('createdAt', 'desc').first());
+        .where('orderId', orderId)
+        .orderBy('createdAt', 'desc')
+        .first());
 
     // Get tracking info for validation
     const tracking = await trx('orderTracking')

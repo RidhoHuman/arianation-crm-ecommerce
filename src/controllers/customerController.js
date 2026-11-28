@@ -231,7 +231,9 @@ const updateCustomer = async (req, res, next) => {
       await knex('user')
         .where('id', id)
         .update({ isActive: isActive ? 1 : 0, updatedAt: now });
-      auditActions.push(isActive ? `CUSTOMER_UNBLOCKED_${id.slice(0, 8)}` : `CUSTOMER_BLOCKED_${id.slice(0, 8)}`);
+      auditActions.push(
+        isActive ? `CUSTOMER_UNBLOCKED_${id.slice(0, 8)}` : `CUSTOMER_BLOCKED_${id.slice(0, 8)}`
+      );
     }
 
     if (currentTier) {
@@ -258,9 +260,7 @@ const updateCustomer = async (req, res, next) => {
 
     if (adjustNum !== 0) {
       const newPoints = Math.max(0, (user.rewardPoints || 0) + adjustNum);
-      await knex('user')
-        .where('id', id)
-        .update({ rewardPoints: newPoints, updatedAt: now });
+      await knex('user').where('id', id).update({ rewardPoints: newPoints, updatedAt: now });
 
       await knex('pointHistory').insert({
         id: require('cuid')(),

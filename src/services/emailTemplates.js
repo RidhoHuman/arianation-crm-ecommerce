@@ -8,7 +8,15 @@ function formatCurrency(value) {
   return currencyFormatter.format(Number(value || 0));
 }
 
-function buildBaseTemplate({ title, message, warningBox, orderNumber, customerName, ctaText, ctaUrl }) {
+function buildBaseTemplate({
+  title,
+  message,
+  warningBox,
+  orderNumber,
+  customerName,
+  ctaText,
+  ctaUrl,
+}) {
   const safeTitle = title || 'Pemberitahuan Order';
   const safeMessage = message || '';
   const orderLabel = orderNumber ? `Order #${orderNumber}` : 'Order Arianation';
@@ -72,10 +80,11 @@ function renderOrderNotificationEmail({ notification, customer, order }) {
           : null,
       });
     case 'PROCESSING':
-      const isPickupProcess = order?.deliveryType === 'PICKUP' || order?.shippingCourier === 'SELF_PICKUP';
+      const isPickupProcess =
+        order?.deliveryType === 'PICKUP' || order?.shippingCourier === 'SELF_PICKUP';
       return buildBaseTemplate({
         title: 'Pesanan Sedang Diproses',
-        message: isPickupProcess 
+        message: isPickupProcess
           ? 'Tim kami sedang menyiapkan pesanan Anda. Kami akan memberitahu Anda segera setelah pesanan siap untuk diambil di toko.'
           : 'Tim kami sedang menyiapkan pesanan Anda untuk tahap pengiriman berikutnya.',
         orderNumber,

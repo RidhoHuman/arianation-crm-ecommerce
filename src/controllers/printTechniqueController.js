@@ -85,7 +85,8 @@ const printTechniqueController = {
         minOrder: parseInt(minOrder, 10) || 1,
         pricingType: pricingType || 'fixed',
         basePrice: parseFloat(basePrice) || 0,
-        priceMatrix: Object.keys(parsedPriceMatrix).length > 0 ? JSON.stringify(parsedPriceMatrix) : null,
+        priceMatrix:
+          Object.keys(parsedPriceMatrix).length > 0 ? JSON.stringify(parsedPriceMatrix) : null,
         maxColors: maxColors ? parseInt(maxColors, 10) : null,
         imageUrl: imageUrl || null,
         isActive: isActive !== undefined ? Boolean(isActive) : true,
@@ -142,7 +143,8 @@ const printTechniqueController = {
         minOrder: parseInt(minOrder, 10) || 1,
         pricingType: pricingType || 'fixed',
         basePrice: parseFloat(basePrice) || 0,
-        priceMatrix: Object.keys(parsedPriceMatrix).length > 0 ? JSON.stringify(parsedPriceMatrix) : null,
+        priceMatrix:
+          Object.keys(parsedPriceMatrix).length > 0 ? JSON.stringify(parsedPriceMatrix) : null,
         maxColors: maxColors ? parseInt(maxColors, 10) : null,
         imageUrl: imageUrl || null,
         isActive: isActive !== undefined ? Boolean(isActive) : true,

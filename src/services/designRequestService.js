@@ -63,21 +63,30 @@ const designRequestService = {
         'user.fullName as customerName',
         'user.email as customerEmail',
         'order.orderNumber as orderNumber',
-        'order.status as orderStatus',
-        knex.raw(
-          "EXISTS(SELECT 1 FROM payment WHERE payment.orderId = designRequest.orderId AND payment.status = 'COMPLETED') as hasCompletedPayment"
-        ),
-        knex.raw(
-          "COALESCE((SELECT SUM(amount) FROM payment WHERE payment.orderId = designRequest.orderId AND payment.status = 'COMPLETED'), 0) as totalPaid"
-        )
+        'order.status as orderStatus'
       )
       .orderBy('designRequest.createdAt', 'desc')
       .limit(limit)
       .offset(skip);
 
+    // Ambil pembayaran COMPLETED secara portabel (kompatibel MySQL, PostgreSQL/Supabase, & SQLite)
+    const orderIds = [...new Set(requests.map((r) => r.orderId).filter(Boolean))];
+    const paidByOrderId = new Map();
+    if (orderIds.length > 0) {
+      const completedPayments = await knex('payment')
+        .whereIn('orderId', orderIds)
+        .where('status', 'COMPLETED')
+        .select('orderId', 'amount');
+
+      for (const p of completedPayments) {
+        const prev = paidByOrderId.get(p.orderId) || 0;
+        paidByOrderId.set(p.orderId, prev + Number(p.amount || 0));
+      }
+    }
+
     return requests.map((req) => {
-      const hasCompletedPayment = Boolean(req.hasCompletedPayment);
-      const totalPaid = Number(req.totalPaid || 0);
+      const totalPaid = req.orderId ? paidByOrderId.get(req.orderId) || 0 : 0;
+      const hasCompletedPayment = req.orderId ? paidByOrderId.has(req.orderId) : false;
       const isLocked =
         hasCompletedPayment ||
         totalPaid > 0 ||

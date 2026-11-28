@@ -229,9 +229,7 @@ const shippingService = {
             };
           }
         } else if (waybillId && courierCode) {
-          const response = await biteshipApi.get(
-            `/trackings/${waybillId}/couriers/${courierCode}`
-          );
+          const response = await biteshipApi.get(`/trackings/${waybillId}/couriers/${courierCode}`);
           if (response.data && response.data.success) {
             return {
               success: true,
@@ -293,7 +291,9 @@ const shippingService = {
       });
     }
 
-    if (['READY_TO_SHIP', 'READY_FOR_DELIVERY', 'SHIPPED', 'DELIVERED', 'COMPLETED'].includes(status)) {
+    if (
+      ['READY_TO_SHIP', 'READY_FOR_DELIVERY', 'SHIPPED', 'DELIVERED', 'COMPLETED'].includes(status)
+    ) {
       const readyTime = new Date(createdAt.getTime() + 30 * 60 * 1000);
       history.push({
         note: `Paket telah selesai dikemas dan siap diserahkan ke kurir ${courierDisplay}.`,
@@ -304,7 +304,9 @@ const shippingService = {
     }
 
     if (['SHIPPED', 'DELIVERED', 'COMPLETED'].includes(status)) {
-      const shipTime = new Date(Math.max(createdAt.getTime() + 60 * 60 * 1000, updatedAt.getTime() - 3600000));
+      const shipTime = new Date(
+        Math.max(createdAt.getTime() + 60 * 60 * 1000, updatedAt.getTime() - 3600000)
+      );
       history.push({
         note: `Paket telah di-pickup oleh kurir ${courierDisplay} [Malang] dengan No. Resi ${waybillId || order?.trackingNumber || '-'}.`,
         service_type: courierDisplay,
@@ -342,7 +344,8 @@ const shippingService = {
 
     let biteshipStatus = 'confirmed';
     if (['PROCESSING', 'IN_PRODUCTION'].includes(status)) biteshipStatus = 'allocated';
-    else if (['READY_TO_SHIP', 'READY_FOR_DELIVERY'].includes(status)) biteshipStatus = 'picking_up';
+    else if (['READY_TO_SHIP', 'READY_FOR_DELIVERY'].includes(status))
+      biteshipStatus = 'picking_up';
     else if (status === 'SHIPPED') biteshipStatus = 'dropping_off';
     else if (['DELIVERED', 'COMPLETED'].includes(status)) biteshipStatus = 'delivered';
     else if (['CANCELLED', 'ABANDONED'].includes(status)) biteshipStatus = 'cancelled';

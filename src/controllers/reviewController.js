@@ -182,7 +182,9 @@ const getSablonReviews = async (req, res, next) => {
     const totalReviews = reviews.length;
     const avgRating =
       totalReviews > 0
-        ? (reviews.reduce((acc, curr) => acc + Number(curr.rating || 0), 0) / totalReviews).toFixed(1)
+        ? (reviews.reduce((acc, curr) => acc + Number(curr.rating || 0), 0) / totalReviews).toFixed(
+            1
+          )
         : 0;
 
     res.status(200).json({

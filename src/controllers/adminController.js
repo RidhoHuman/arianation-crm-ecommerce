@@ -651,8 +651,13 @@ const getOrderDetail = async (req, res, next) => {
         if (dr.sizeBreakdown) {
           try {
             const parsed =
-              typeof dr.sizeBreakdown === 'object' ? dr.sizeBreakdown : JSON.parse(dr.sizeBreakdown);
-            const sum = Object.values(parsed).reduce((acc, val) => acc + (parseInt(val, 10) || 0), 0);
+              typeof dr.sizeBreakdown === 'object'
+                ? dr.sizeBreakdown
+                : JSON.parse(dr.sizeBreakdown);
+            const sum = Object.values(parsed).reduce(
+              (acc, val) => acc + (parseInt(val, 10) || 0),
+              0
+            );
             if (sum > 0) qty = sum;
           } catch (e) {}
         }
@@ -824,13 +829,11 @@ const updateOrderTracking = async (req, res, next) => {
         updatedAt: now,
       });
 
-      await knex('order')
-        .where('id', id)
-        .update({
-          shippingCost: shipAmount,
-          shippingPaymentStatus: 'PAID',
-          updatedAt: now,
-        });
+      await knex('order').where('id', id).update({
+        shippingCost: shipAmount,
+        shippingPaymentStatus: 'PAID',
+        updatedAt: now,
+      });
 
       finalNotes = `${finalNotes ? `${finalNotes} | ` : ''}Ongkir Rp ${shipAmount.toLocaleString('id-ID')} lunas via transfer (${shippingBankName || 'Bank'})`;
     } else if (shippingPaymentMode === 'DFOD') {
@@ -855,7 +858,11 @@ const updateOrderTracking = async (req, res, next) => {
     }
 
     // Jika diminta langsung ubah ke SHIPPED saat READY_TO_SHIP
-    if (markAsShipped && ['READY_TO_SHIP', 'READY_FOR_DELIVERY'].includes(order.status) && trackingNumber) {
+    if (
+      markAsShipped &&
+      ['READY_TO_SHIP', 'READY_FOR_DELIVERY'].includes(order.status) &&
+      trackingNumber
+    ) {
       await orderFulfillmentService.updateOrderStatus(
         id,
         'SHIPPED',
@@ -1070,9 +1077,7 @@ const updateDesignRequestStatus = async (req, res, next) => {
     if (request.orderId) {
       const [parentOrder, completedPayment] = await Promise.all([
         knex('order').where('id', request.orderId).first(),
-        knex('payment')
-          .where({ orderId: request.orderId, status: 'COMPLETED' })
-          .first(),
+        knex('payment').where({ orderId: request.orderId, status: 'COMPLETED' }).first(),
       ]);
 
       const lockedStatuses = designRequestService.LOCKED_ORDER_STATUSES || [
@@ -1143,7 +1148,12 @@ const updateDesignRequestStatus = async (req, res, next) => {
 
     // Save feedback if provided
     let fullComment = comments ? comments.trim() : '';
-    if (status === 'APPROVED' && estimatedPrice !== undefined && estimatedPrice !== null && estimatedPrice !== '') {
+    if (
+      status === 'APPROVED' &&
+      estimatedPrice !== undefined &&
+      estimatedPrice !== null &&
+      estimatedPrice !== ''
+    ) {
       const prevPrice = Math.round(Number(request.estimatedPrice || 0));
       const finalPriceNum = parseInt(estimatedPrice, 10);
       const diff = finalPriceNum - prevPrice;
@@ -1151,7 +1161,9 @@ const updateDesignRequestStatus = async (req, res, next) => {
       if (fullComment) lines.push(`Catatan Admin: ${fullComment}`);
       if (prevPrice > 0 && diff !== 0) {
         lines.push(`Estimasi Awal Sistem: Rp ${prevPrice.toLocaleString('id-ID')}`);
-        lines.push(`Penyesuaian Harga: ${diff > 0 ? '+' : '-'}Rp ${Math.abs(diff).toLocaleString('id-ID')}`);
+        lines.push(
+          `Penyesuaian Harga: ${diff > 0 ? '+' : '-'}Rp ${Math.abs(diff).toLocaleString('id-ID')}`
+        );
       }
       lines.push(`Harga Penawaran Final: Rp ${finalPriceNum.toLocaleString('id-ID')}`);
       if (deadline) {
@@ -2008,7 +2020,11 @@ const recordManualBankPayment = async (req, res, next) => {
     if (shippingCourier && orderUpdates.deliveryType !== 'PICKUP') {
       orderUpdates.shippingCourier = String(shippingCourier).trim();
     }
-    if (shippingCost !== undefined && shippingCost !== '' && orderUpdates.deliveryType !== 'PICKUP') {
+    if (
+      shippingCost !== undefined &&
+      shippingCost !== '' &&
+      orderUpdates.deliveryType !== 'PICKUP'
+    ) {
       orderUpdates.shippingCost = Math.max(0, Math.round(Number(shippingCost) || 0));
     }
     if (normalizedType === 'DP') {
